@@ -776,13 +776,98 @@ void check_discarded_services() {
     }, "cluster 1");
 }
 
+// File-based fixtures are shared with the CLI crossing regression suite.
+void check_known_crossing_optimum(const Instance& input, long long expected) {
+    const NeutralExpandedGraph expanded(input);
+    const SuperGraph super(expanded, expanded.get_turns(), expanded.get_illegal_turns(),
+                           expanded.get_illegal_ext_turns());
+    BestClusterPathSolver solver(super, expanded.get_neutral_edges());
+    solver.generate_MIP();
+    const auto result = solver.solve(0);
+    check(result.has_solution && result.status == IloAlgorithm::Optimal,
+          "Known-optimum fixture did not solve to optimality");
+    check(std::abs(result.get_obj_value() - expected) < 1e-9,
+          "Wrong global crossings: expected=" + std::to_string(expected) +
+          " actual=" + std::to_string(result.get_obj_value()));
+    auto neutral_vector = [&](const Solution& solution) {
+        std::map<int, long long> counts;
+        long long total = 0;
+        for (const auto& value : solution.traversals) {
+            if (!super.super_arc_with_id(value.id)->is_neutral || !value.value) continue;
+            counts[value.id] += value.value;
+            total += value.value;
+        }
+        check(total == expected, "Neutral multiplicities disagree with known optimum");
+        return counts;
+    };
+    const auto original_neutrals = neutral_vector(result.extract_solution());
+    const SubtourBreaker repaired(super, expanded, result.extract_solution(),
+                                 solver.get_neutral_arc_ids());
+    check(!repaired.was_repaired() && repaired.get_connections().empty(),
+          "Known-optimum fixture unexpectedly required crossing repair");
+    check(neutral_vector(repaired.get_solution()) == original_neutrals,
+          "Repair changed the neutral vector");
+    const auto boundaries = ClusterBoundaryExtractor(super, expanded,
+        repaired.get_solution()).get_boundaries();
+    ClusterSubProblemBuilder builder(expanded, super, boundaries);
+    auto problems = builder.get_subproblems();
+    check(!builder.services_reassigned(), "Known-optimum service was disconnected");
+    ClusterSolutionMerger merger(super, expanded, problems);
+    for (const auto& problem : problems) {
+        if (!problem.boundary.optimized_visit_count()) {
+            merger.add_solution({});
+            continue;
+        }
+        ClusterRCPPSolver local(*problem.super_graph, problem.boundary,
+                               problem.mapping.local_to_global_node);
+        local.generate_MIP();
+        const auto local_result = local.solve(0);
+        check(local_result.has_solution && local_result.status == IloAlgorithm::Optimal,
+              "Known-optimum local problem did not solve to optimality");
+        merger.add_solution(local_result.extract_solution());
+    }
+    const auto merged = merger.build_solution();
+    check(neutral_vector(merged) == original_neutrals, "Merge changed the neutral vector");
+    const auto circuit = SolutionEulerCircuit(super.nodes_amount(), merged).circuit();
+    check(!circuit.empty(), "Known-optimum route is empty");
+    long long changes = 0;
+    int previous = 0;
+    for (const auto& step : circuit) {
+        if (step.kind == SolutionArcKind::Deposit) { previous = 0; continue; }
+        const auto& arc = *super.super_arc_with_id(step.id);
+        if (arc.edge_id < 0 || arc.is_neutral) continue;
+        const int cluster = expanded.edge_cluster(arc.edge_id);
+        changes += previous != 0 && previous != cluster;
+        previous = cluster;
+    }
+    check(changes == expected, "Ordered physical route has the wrong crossing count");
+    const auto physical = expanded.contract_solution(super.to_graph_solution(merged));
+    std::map<int, long long> required;
+    int id = 0;
+    for (const auto& edge : input.edges) {
+        if (edge.zone != 0) required[id] = 1;
+        ++id;
+    }
+    for (const auto& arc : input.arcs) {
+        if (arc.zone != 0) required[id] = 1;
+        ++id;
+    }
+    check(physical.service == required, "Merge lost or duplicated a required service");
+}
+
 int main(int argc, char** argv) {
     try {
+        if (argc == 7 && std::string(argv[1]) == "--check-crossings") {
+            check_known_crossing_optimum(Instance(argv[2], argv[3], argv[4], argv[5]),
+                                         std::stoll(argv[6]));
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--check-cross-cluster-turns") {
             check_cross_cluster_prohibitions();
             return 0;
         }
-        check(argc == 1, "Usage: best_cluster_path_solver_test [--check-cross-cluster-turns]");
+        check(argc == 1, "Usage: best_cluster_path_solver_test [--check-cross-cluster-turns | "
+                        "--check-crossings graph turns clusters neutral expected]");
         check_discarded_services();
         check_unrepairable_crossings();
         check_crossing_repair();

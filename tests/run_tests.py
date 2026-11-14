@@ -128,6 +128,11 @@ def main():
         run([build / 'best_cluster_path_solver_test'], directory, 0)
     print('PASS best_cluster_path_solver_test')
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
+        run([sys.executable, ROOT / 'tests/best_cluster_crossings_test.py',
+             '--solver', best_cluster_solver,
+             '--model-test', build / 'best_cluster_path_solver_test'], directory, 0)
+    print('PASS best-cluster known crossing optima')
+    with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
         run([build / 'path_sorter_test'], directory, 0)
     print('PASS path_sorter_test')
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
