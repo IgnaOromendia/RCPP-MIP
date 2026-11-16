@@ -8,10 +8,14 @@ from pathlib import Path
 import math
 import xml.etree.ElementTree as ET
 
-try:
-    from .model import *
-except ImportError:
-    from model import *
+if __package__:
+    from .model import CoordinateGeometry, Edge, OUTPUT_NAME, SECTION_HEADERS, VARIABLE, edge_key
+    from .partition_common import required_record_count, validate_percentage
+else:
+    from model import CoordinateGeometry, Edge, OUTPUT_NAME, SECTION_HEADERS, VARIABLE, edge_key
+    from partition_common import required_record_count, validate_percentage
+
+CLUSTER_HEADER = "arista cluster origen destino vehiculo servicio recorridos pasadas"
 
 def read_coordinate_geometry(graph_path: Path,
                              coordinate_path: Path | None = None) -> CoordinateGeometry:
@@ -39,7 +43,6 @@ def read_coordinate_geometry(graph_path: Path,
 
     original_edges: list[tuple[str, str]] = []
     zones: list[int] = []
-    virtual_to_original: dict[str, str] = {}
     virtual_to_edge: dict[str, int] = {}
     offset = 5 + deposit_count
     orientation = 0
@@ -54,23 +57,16 @@ def read_coordinate_geometry(graph_path: Path,
         original_edges.append((str(source), str(target)))
         zones.append(zone)
 
-        def add_orientation(orientation_source: int, orientation_target: int) -> None:
-            nonlocal orientation
-            virtual_to_original[str(2 * orientation + 1)] = str(orientation_source)
-            virtual_to_original[str(2 * orientation + 2)] = str(orientation_target)
+        # Two virtual nodes per orientation; undirected records have two orientations.
+        for _ in range(2 if edge_index < edge_count else 1):
             virtual_to_edge[str(2 * orientation + 1)] = edge_index
             virtual_to_edge[str(2 * orientation + 2)] = edge_index
             orientation += 1
 
-        add_orientation(source, target)
-        if edge_index < edge_count:
-            add_orientation(target, source)
-
     coordinates: dict[str, tuple[float, float]] = {}
     if coordinate_path is None:
         return CoordinateGeometry(
-            node_count, coordinates, original_edges, virtual_to_original,
-            virtual_to_edge, str(deposit_nodes[0]), zones
+            node_count, coordinates, original_edges, virtual_to_edge, zones
         )
     try:
         with coordinate_path.open(encoding="utf-8", newline="") as coordinate_file:
@@ -97,8 +93,7 @@ def read_coordinate_geometry(graph_path: Path,
     if set(coordinates) != {str(node) for node in range(1, node_count + 1)}:
         raise ValueError(f"{coordinate_path}: faltan coordenadas de nodos")
     return CoordinateGeometry(
-        node_count, coordinates, original_edges, virtual_to_original,
-        virtual_to_edge, str(deposit_nodes[0]), zones
+        node_count, coordinates, original_edges, virtual_to_edge, zones
     )
 
 def read_neutral_nodes(path: Path, node_count: int) -> dict[int, tuple[str, ...]]:
@@ -122,7 +117,7 @@ def read_neutral_nodes(path: Path, node_count: int) -> dict[int, tuple[str, ...]
                 f"{path}: linea {line_number}: identificador invalido"
             ) from error
         reasons = tuple(sorted(set(fields[1].split(","))))
-        if (node < 1 or node > node_count or node in result or not reasons
+        if (node < 1 or node > node_count or node in result
                 or any(not reason for reason in reasons)):
             raise ValueError(f"{path}: linea {line_number}: nodo neutro invalido")
         result[node] = reasons
@@ -195,7 +190,6 @@ def write_neutral_nodes(
 def read_solution(path: Path) -> list[Edge]:
     """Read positive X + Y multiplicities, grouped by directed edge and vehicle."""
     counts: dict[tuple[str, str, int], list[int]] = {}
-    order: list[tuple[str, str, int]] = []
     seen_variables: set[tuple[str, str, str, int]] = set()
     section: str | None = None
 
@@ -238,13 +232,11 @@ def read_solution(path: Path) -> list[Edge]:
         seen_variables.add(variable_key)
         if key not in counts:
             counts[key] = [0, 0]
-            order.append(key)
         slot = 0 if kind == "X" else 1
         counts[key][slot] = int(raw_value)
 
     edges = []
-    for key in order:
-        service_count, traversal_count = counts[key]
+    for key, (service_count, traversal_count) in counts.items():
         if service_count + traversal_count <= 0:
             continue
         source, target, vehicle = key
@@ -266,9 +258,6 @@ def read_graph_clusters(path: Path, geometry: CoordinateGeometry,
     rows: list[tuple[int, int, str, str]] = []
     shared: dict[int, set[int]] = {}
     header_found = False
-    expected_header = (
-        "arista cluster origen destino vehiculo servicio recorridos pasadas"
-    )
     for line_number, raw_line in enumerate(lines, start=1):
         line = raw_line.strip()
         if not line:
@@ -291,14 +280,15 @@ def read_graph_clusters(path: Path, geometry: CoordinateGeometry,
                     raise ValueError(
                         f"{path}: linea {line_number}: porcentaje invalido"
                     ) from error
-                if (not math.isfinite(percentage) or percentage <= 0 or
-                        percentage > 100):
+                try:
+                    validate_percentage(percentage)
+                except ValueError:
                     raise ValueError(
                         f"{path}: linea {line_number}: porcentaje fuera de rango"
                     )
             continue
         if not header_found:
-            if line != expected_header:
+            if line != CLUSTER_HEADER:
                 raise ValueError(f"{path}: linea {line_number}: cabecera invalida")
             header_found = True
             continue
@@ -335,35 +325,34 @@ def read_graph_clusters(path: Path, geometry: CoordinateGeometry,
             )
         assignments[edge_id - 1] = cluster
     sizes: dict[int, int] = defaultdict(int)
-    for cluster in assignments.values():
-        if cluster > 0:
+    required_record_count(geometry)
+    # Boundary references may name any existing positive cluster; size metadata
+    # counts only required records, excluding physical boundaries and optionals.
+    positive_clusters = {cluster for cluster in assignments.values() if cluster > 0}
+    for graph_position, cluster in assignments.items():
+        if cluster > 0 and (geometry.zones is None or geometry.zones[graph_position] != 0):
             sizes[cluster] += 1
     if set(shared) != {index + 1 for index, cluster in assignments.items() if cluster == -1}:
         raise ValueError(f"{path}: falta o sobra metadata de frontera")
-    if any(members - sizes.keys() for members in shared.values()):
+    if any(members - positive_clusters for members in shared.values()):
         raise ValueError(f"{path}: barrio de frontera inexistente")
     return assignments, percentage, max(sizes.values(), default=0)
 
 def write_clusters(path: Path, edges: list[Edge], assignments: list[int], percentage: float,
-                   clustered_edge_count: int | None = None,
-                   maximum_cluster_size: int | None = None,
+                   *, required_count: int, target_size: int, maximum_required_size: int,
                    neutral_node_count: int = 0, divider_count: int = 0,
                    pre_solver: bool = False) -> None:
+    """Serialize explicit required-size metadata without applying generation policy."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    clustered_edge_count = len(edges) if clustered_edge_count is None else clustered_edge_count
-    target_size = max(1, math.floor(clustered_edge_count * percentage / 100.0))
-    maximum_cluster_size = (
-        target_size if maximum_cluster_size is None else maximum_cluster_size
-    )
     try:
         with path.open("w", encoding="utf-8") as output:
             output.write(f"# porcentaje_objetivo {percentage:g}\n")
             # Keep the legacy count for readers that consume this comment.
             output.write(f"# aristas_activas {len(edges)}\n")
-            output.write(f"# aristas_originales_activas {clustered_edge_count}\n")
+            output.write(f"# aristas_originales_activas {required_count}\n")
             output.write(f"# aristas_supergrafo_activas {len(edges)}\n")
             output.write(f"# aristas_objetivo_por_cluster {target_size}\n")
-            output.write(f"# max_aristas_por_cluster {maximum_cluster_size}\n")
+            output.write(f"# max_aristas_por_cluster {maximum_required_size}\n")
             output.write(f"# nodos_neutros_forzados {neutral_node_count}\n")
             output.write(f"# caminos_divisores {divider_count}\n")
             if pre_solver:
@@ -371,7 +360,7 @@ def write_clusters(path: Path, edges: list[Edge], assignments: list[int], percen
                     if edge.shared_clusters:
                         clusters = " ".join(map(str, edge.shared_clusters))
                         output.write(f"# frontera {edge.index} {clusters}\n")
-            output.write("arista cluster origen destino vehiculo servicio recorridos pasadas\n")
+            output.write(CLUSTER_HEADER + "\n")
             for edge, cluster in zip(edges, assignments):
                 vehicle = 0 if pre_solver else edge.vehicle
                 output.write(

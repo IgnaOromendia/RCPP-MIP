@@ -9,13 +9,12 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATOR = ROOT / "clusterGeneration" / "generate_clusters.py"
-sys.path.insert(0, str(GENERATOR.parent))
+sys.path.insert(0, str(ROOT))
 
-from generate_clusters import (Edge, CoordinateGeometry,
-                               straight_divider_clusters,
-                               read_osm_street_names)
-from divider_impl import _local_components
-from bfs_impl import bfs_clusters
+from clusterGeneration.model import Edge, CoordinateGeometry, edge_key
+from clusterGeneration.divider_impl import straight_divider_clusters, _local_components
+from clusterGeneration.io_impl import read_osm_street_names
+from clusterGeneration.bfs_impl import bfs_clusters
 
 
 def check(condition, message):
@@ -33,19 +32,154 @@ def run_generator(solution: Path, percentage: str, directory: Path, *extra: str)
     )
 
 
+def test_street_absorption():
+    # Reversed arcs and parallel records still form one physical street.
+    tramo = [(1, 3), (3, 1), (2, 3)]
+    left = [(1, 4), (4, 2), (4, 5)]
+    right = [(2, 6), (6, 1), (6, 7)]
+
+    def partition(records, percentage=100, optional=(), renamed=()):
+        original_edges = [(str(u), str(v)) for u, v in records]
+        nodes = {node for edge in original_edges for node in edge}
+        geometry = CoordinateGeometry(
+            node_count=max(map(int, nodes)),
+            coordinates={node: (float(node), 0.0) for node in nodes},
+            original_edges=original_edges,
+            virtual_to_edge={},
+            zones=[0 if i in optional else -1 for i in range(len(records))],
+        )
+        names = {edge_key(*edge): "tramo" for edge in original_edges}
+        names.update({edge_key(*original_edges[i]): "otra" for i in renamed})
+        return straight_divider_clusters(
+            geometry, percentage,
+            {1: ("divider_1",), 2: ("divider_2",)}, names,
+        )
+
+    edges, clusters, maximum, neutral, _ = partition(
+        tramo + left + right + [(1, 2), (3, 8)], optional=(10,),
+    )
+    check(clusters == [2] * 6 + [3] * 3 + [-1, 2] and maximum == 6,
+          "a parallel, directed tramo must join the lowest common cluster, including its optional spur")
+    check(edges[9].shared_clusters == (2, 3) and
+          neutral[1] == ("divider_1", "frontera_compartida") and
+          neutral[2] == ("divider_2", "frontera_compartida"),
+          "shared boundary membership and neutral reasons must reflect absorption")
+
+    _, clusters, maximum, _, _ = partition(tramo + left + [(5, 8)] + right, 60)
+    check(clusters[:3] == [3] * 3 and maximum == 6,
+          "the next common cluster must be used when the first lacks capacity")
+
+    other_tramo = [(1, 8), (8, 2)]
+    _, clusters, maximum, _, _ = partition(tramo + other_tramo + left, 75)
+    check(clusters == [3] * 3 + [2] * 2 + [3] * 3 and maximum == 6,
+          "the first tramo by record ID must take the remaining capacity")
+
+    for label, records, options in [
+        ("capacity", tramo + left, {"percentage": 80}),
+        ("optional incidence", tramo + left, {"optional": (4,)}),
+        ("only other candidate and boundary", tramo + other_tramo + [(1, 2)], {}),
+        ("different street names", tramo + left, {"renamed": (2,)}),
+        ("branch", tramo + [(3, 8)] + left, {}),
+        ("cycle", tramo + [(3, 8), (8, 9), (9, 3)] + left, {}),
+    ]:
+        _, clusters, _, _, _ = partition(records, **options)
+        check(clusters[:3] == [1] * 3, f"tramo was absorbed despite {label}")
+
+
+def test_partition_contracts():
+    geometry = CoordinateGeometry(
+        node_count=6, coordinates={str(i): (float(i), 0.0) for i in range(1, 7)},
+        original_edges=[("1", "2"), ("5", "6"), ("2", "3"),
+                        ("3", "4"), ("4", "5")],
+        virtual_to_edge={}, zones=[-1, -1, 0, 0, 0],
+    )
+    for partition in (bfs_clusters, lambda graph, p: straight_divider_clusters(graph, p, {})):
+        result = partition(geometry, 100)
+        check(result.assignments == [1, 2, 1, 1, 2] and
+              result.maximum_required_size == 1,
+              "optional distance ties must choose the lowest cluster")
+        for percentage in (float("nan"), float("inf"), -float("inf"), 0, -1, 101, 25):
+            try:
+                partition(geometry, percentage)
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError(f"invalid generation percentage accepted: {percentage}")
+
+
+def test_required_metadata_round_trip():
+    # Optional records must not inflate either the maximum or the percentage base.
+    for strategy, zones, required_count, maximum in [
+        ("bfs", [-1, -1, 0, 0, 0], 2, 2),
+        ("streets", [-1, -1, -1, 0, 0], 3, 1),
+    ]:
+        with tempfile.TemporaryDirectory(prefix="cluster-metadata-") as raw:
+            directory = Path(raw)
+            graph = directory / "graph.dat"
+            graph.write_text("1 6 1 5 0\n1\n" + "".join(
+                f"{i} {i + 1} {zone} 1 1\n"
+                for i, zone in enumerate(zones, 1)
+            ))
+            coords = directory / "coords.csv"
+            coords.write_text("node_id,x,y\n" + "".join(
+                f"{i},{i},0\n" for i in range(1, 7)
+            ))
+            neutral = directory / "neutral.dat"
+            neutral.write_text("node_id reasons\n2 avenida\n3 avenida\n")
+            partition = directory / "partition.dat"
+            command = [sys.executable, str(GENERATOR), "--graph", str(graph),
+                       "--coords", str(coords), "--graph-only", "--percentage", "100",
+                       "--strategy", strategy, "--neutral-nodes", str(neutral),
+                       "--output", str(partition)]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+            check(result.returncode == 0, result.stderr)
+            package_partition = directory / "package-partition.dat"
+            result = subprocess.run(
+                [sys.executable, "-m", "clusterGeneration.generate_clusters",
+                 *command[2:-1], str(package_partition)],
+                cwd=ROOT, capture_output=True, text=True, timeout=10,
+            )
+            check(result.returncode == 0, result.stderr)
+            check(package_partition.read_bytes() == partition.read_bytes(),
+                  "package and direct CLI output must match")
+            if strategy == "streets":
+                check("# frontera 2 1 2" in partition.read_text(),
+                      "fixture must include a shared required boundary")
+            solution = directory / "min_dist_6.dat"
+            solution.write_text("---- X ----\nX_1_2_1 = 1\n")
+            projected = directory / "projected.dat"
+            result = subprocess.run(
+                [sys.executable, str(GENERATOR), str(solution), "--graph", str(graph),
+                 "--graph-clusters", str(partition), "--output", str(projected)],
+                capture_output=True, text=True, timeout=10,
+            )
+            check(result.returncode == 0, result.stderr)
+            for path in (partition, projected):
+                metadata = {fields[1]: fields[2] for line in path.read_text().splitlines()
+                            if (fields := line.split())[:1] == ["#"] and len(fields) == 3}
+                check(metadata["max_aristas_por_cluster"] == str(maximum),
+                      f"{strategy}: optional or boundary records inflated maximum in {path.name}")
+                check(metadata["aristas_originales_activas"] == str(required_count) and
+                      metadata["aristas_objetivo_por_cluster"] == str(required_count),
+                      f"{strategy}: required percentage denominator changed in {path.name}")
+
+
 def main():
+    test_partition_contracts()
+    test_required_metadata_round_trip()
+    test_street_absorption()
     bfs_geometry = CoordinateGeometry(
         node_count=7, coordinates={},
         original_edges=[("1", "2"), ("2", "3"), ("2", "4"),
                         ("4", "5"), ("5", "6"), ("6", "7")],
-        virtual_to_original={}, virtual_to_edge={}, deposit_adjacent="1",
+        virtual_to_edge={},
         zones=[-1, -1, -1, -1, -1, 0],
     )
     _, assignments, maximum, _, _ = bfs_clusters(bfs_geometry, 40)
     check(assignments == [1, 1, 2, 2, 3, 3],
           "BFS must bound required clusters and attach optional edges afterwards")
     check(maximum == 2, "BFS percentage must count required edges only")
-    check(bfs_clusters(bfs_geometry, 40)[1] == assignments,
+    check(bfs_clusters(bfs_geometry, 40).assignments == assignments,
           "BFS must be reproducible")
     # Two neutral streets delimit one connected region.  The named street
     # through its centre reaches the opposite boundary and becomes the divider.
@@ -61,7 +195,7 @@ def main():
             ("1", "7"), ("7", "4"), ("2", "8"), ("8", "5"),
             ("3", "9"), ("9", "6"), ("7", "8"), ("8", "9"),
         ],
-        virtual_to_original={}, virtual_to_edge={}, deposit_adjacent="1",
+        virtual_to_edge={},
     )
     divider_names = {
         ("1", "2"): "limite oeste", ("2", "3"): "limite oeste",
@@ -114,7 +248,7 @@ def main():
             "4": (2.0, 0.0), "5": (2.0, 2.0),
         },
         original_edges=[("1", "2"), ("2", "3"), ("3", "4"), ("3", "5")],
-        virtual_to_original={}, virtual_to_edge={}, deposit_adjacent="1",
+        virtual_to_edge={},
     )
     _, _, endpoint_maximum, endpoint_neutral, endpoint_dividers = (
         straight_divider_clusters(
@@ -150,7 +284,7 @@ def main():
         node_count=divider_geometry.node_count,
         coordinates=divider_geometry.coordinates,
         original_edges=divider_geometry.original_edges,
-        virtual_to_original={}, virtual_to_edge={}, deposit_adjacent="1",
+        virtual_to_edge={},
         zones=[-1] * 6 + [0] * 6,
     )
     _, zoned_assignments, zoned_maximum, _, _ = straight_divider_clusters(
@@ -182,7 +316,7 @@ def main():
         node_mapping.write_text("100 1\n200 2\n", encoding="utf-8")
         name_geometry = CoordinateGeometry(
             node_count=2, coordinates={}, original_edges=[("1", "2")],
-            virtual_to_original={}, virtual_to_edge={}, deposit_adjacent="1",
+            virtual_to_edge={},
         )
         check(
             read_osm_street_names(osm, node_mapping, name_geometry)

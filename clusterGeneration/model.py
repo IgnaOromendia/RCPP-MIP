@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+from typing import NamedTuple
 
 SECTION_HEADERS = {
     "---- X ----": "service",
@@ -36,9 +37,7 @@ class CoordinateGeometry:
     node_count: int
     coordinates: dict[str, tuple[float, float]]
     original_edges: list[tuple[str, str]]
-    virtual_to_original: dict[str, str]
     virtual_to_edge: dict[str, int]
-    deposit_adjacent: str
     zones: list[int] | None = None
 
 def node_sort_key(node: str) -> tuple[int, int]:
@@ -48,3 +47,11 @@ def edge_key(source: str, target: str) -> tuple[str, str]:
     return ((source, target) if node_sort_key(source) <= node_sort_key(target)
             else (target, source))
 
+
+
+class PartitionResult(NamedTuple):
+    edges: list[Edge]
+    assignments: list[int]
+    maximum_required_size: int
+    neutral_nodes: dict[int, tuple[str, ...]]
+    divider_count: int

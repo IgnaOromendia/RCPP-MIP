@@ -2,74 +2,45 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
-from dataclasses import replace
-import heapq
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass, replace
 import math
 
-try:
-    from .model import CoordinateGeometry, Edge, edge_key, node_sort_key
-except ImportError:
-    from model import CoordinateGeometry, Edge, edge_key, node_sort_key
-
-
-def _graph_edges(geometry: CoordinateGeometry) -> list[Edge]:
-    return [
-        Edge(index, source, target, 1, 0, 0)
-        for index, (source, target) in enumerate(geometry.original_edges, start=1)
-    ]
-
-
-def _required_edges(geometry: CoordinateGeometry) -> list[Edge]:
-    edges = _graph_edges(geometry)
-    if geometry.zones is None:
-        return edges
-    if len(geometry.zones) != len(edges):
-        raise ValueError("las zonas no coinciden con las aristas del grafo")
-    required = [edge for edge, zone in zip(edges, geometry.zones) if zone != 0]
-    if not required:
-        raise ValueError("el grafo no contiene aristas en la zona obligatoria")
-    return required
+if __package__:
+    from .model import CoordinateGeometry, Edge, PartitionResult, edge_key, node_sort_key
+    from .partition_common import attach_optional, edge_incidence, generation_limit, prepare_partition
+else:
+    from model import CoordinateGeometry, Edge, PartitionResult, edge_key, node_sort_key
+    from partition_common import attach_optional, edge_incidence, generation_limit, prepare_partition
 
 
 def _local_components(
-    edges: list[Edge], neutral: set[str],
-    positions: set[int] | None = None,
-    boundary_positions: set[int] | None = None,
+    edges: list[Edge], neutral: set[str], positions: set[int] | None = None,
+    *, boundary_positions: set[int], incident: dict[str, list[int]] | None = None,
 ) -> list[set[int]]:
-    """Step 2: components cannot cross neutral nodes or neutral streets."""
+    """Traverse incidence once per enabled node, without building edge pairs."""
     selected = set(range(len(edges))) if positions is None else set(positions)
-    boundaries = boundary_positions if boundary_positions is not None else {
-        position for position in selected
-        if edges[position].source in neutral and edges[position].target in neutral
-    }
-    active = selected - boundaries
-    incident: dict[str, list[int]] = defaultdict(list)
-    for position in active:
-        edge = edges[position]
-        if edge.source not in neutral:
-            incident[edge.source].append(position)
-        if edge.target not in neutral:
-            incident[edge.target].append(position)
-    adjacency = {position: set() for position in active}
-    for positions_at_node in incident.values():
-        for offset, left in enumerate(positions_at_node):
-            for right in positions_at_node[offset + 1:]:
-                adjacency[left].add(right)
-                adjacency[right].add(left)
+    unseen = selected - boundary_positions
+    if incident is None:
+        incident = edge_incidence(edges)
+    visited_nodes = set(neutral)
     result = []
-    unseen = set(active)
     while unseen:
         start = min(unseen)
         component = {start}
         pending = deque([start])
         unseen.remove(start)
         while pending:
-            for neighbour in adjacency[pending.popleft()]:
-                if neighbour in unseen:
-                    unseen.remove(neighbour)
-                    component.add(neighbour)
-                    pending.append(neighbour)
+            edge = edges[pending.popleft()]
+            for node in (edge.source, edge.target):
+                if node in visited_nodes:
+                    continue
+                visited_nodes.add(node)
+                for neighbour in incident[node]:
+                    if neighbour in unseen:
+                        unseen.remove(neighbour)
+                        component.add(neighbour)
+                        pending.append(neighbour)
         result.append(component)
     return result
 
@@ -94,11 +65,19 @@ def _boundary_name(
     return dividers[0] if dividers else f"edge:{edge.index}"
 
 
+@dataclass(frozen=True)
+class Boundary:
+    length: float
+    first_position: int
+    label: str
+    nodes: set[str]
+
+
 def _bordering_boundaries(
     edges: list[Edge], component: set[int], boundary_positions: set[int],
     street_names: dict[tuple[str, str], str], reasons: dict[int, set[str]],
     coordinates: dict[str, tuple[float, float]],
-) -> list[tuple[float, int, str, set[str]]]:
+) -> list[Boundary]:
     component_nodes = {
         node for position in component
         for node in (edges[position].source, edges[position].target)
@@ -118,8 +97,10 @@ def _bordering_boundaries(
             _distance(coordinates, edges[position].source, edges[position].target)
             for position in positions
         )
-        result.append((-length, min(positions), label, nodes))
-    return sorted(result)
+        result.append(Boundary(length, min(positions), label, nodes))
+    return sorted(result, key=lambda boundary: (
+        -boundary.length, boundary.first_position, boundary.label,
+    ))
 
 
 def _named_components(
@@ -138,6 +119,7 @@ def _named_components(
             incident[edges[position].source].add(position)
             incident[edges[position].target].add(position)
         unseen = set(positions)
+        visited_nodes = set()
         groups = []
         while unseen:
             start = min(unseen)
@@ -147,6 +129,9 @@ def _named_components(
             while pending:
                 edge = edges[pending.popleft()]
                 for node in (edge.source, edge.target):
+                    if node in visited_nodes:
+                        continue
+                    visited_nodes.add(node)
                     for neighbour in incident[node] & unseen:
                         unseen.remove(neighbour)
                         group.add(neighbour)
@@ -156,20 +141,25 @@ def _named_components(
     return result
 
 
-def _node_path(edges: list[Edge], positions: set[int], source: str,
-               target: str) -> list[str] | None:
-    adjacency: dict[str, list[str]] = defaultdict(list)
+def _street_adjacency(edges: list[Edge], positions: set[int]) -> dict[str, list[str]]:
+    adjacency = defaultdict(list)
     for position in positions:
         edge = edges[position]
         adjacency[edge.source].append(edge.target)
         adjacency[edge.target].append(edge.source)
+    return {node: sorted(neighbours, key=node_sort_key)
+            for node, neighbours in adjacency.items()}
+
+
+def _node_path(adjacency: dict[str, list[str]], source: str,
+               target: str) -> list[str] | None:
     previous = {source: None}
     pending = deque([source])
     while pending:
         current = pending.popleft()
         if current == target:
             break
-        for following in sorted(adjacency[current], key=node_sort_key):
+        for following in adjacency.get(current, ()):
             if following not in previous:
                 previous[following] = current
                 pending.append(following)
@@ -184,10 +174,10 @@ def _node_path(edges: list[Edge], positions: set[int], source: str,
 
 
 def _path_through(
-    edges: list[Edge], positions: set[int], source: str, middle: str, target: str,
+    adjacency: dict[str, list[str]], source: str, middle: str, target: str,
 ) -> list[str] | None:
-    left = _node_path(edges, positions, source, middle)
-    right = _node_path(edges, positions, middle, target)
+    left = _node_path(adjacency, source, middle)
+    right = _node_path(adjacency, middle, target)
     if left is None or right is None:
         return None
     path = left + right[1:]
@@ -206,41 +196,29 @@ def _path_positions(
     }
 
 
-def _choose_divider(
-    edges: list[Edge], component: set[int], neutral: set[str],
-    boundary_positions: set[int], coordinates: dict[str, tuple[float, float]],
-    street_names: dict[tuple[str, str], str], reasons: dict[int, set[str]],
-) -> tuple[list[str], set[int], list[set[int]]] | None:
-    boundaries = _bordering_boundaries(
-        edges, component, boundary_positions, street_names, reasons, coordinates
-    )
-    if not boundaries:
-        return None
-    _length, _order, selected_label, selected_nodes = boundaries[0]
-    label_by_node: dict[str, set[str]] = defaultdict(set)
-    for _length, _order, label, nodes in boundaries:
-        for node in nodes:
-            label_by_node[node].add(label)
+@dataclass
+class StreetGroup:
+    name: str
+    positions: set[int]
+    starts: set[str]
+    ends: set[str]
+    adjacency: dict[str, list[str]]
 
-    component_nodes = {
-        node for position in component
-        for node in (edges[position].source, edges[position].target)
-    }
-    center = (
-        sum(coordinates[node][0] for node in component_nodes) / len(component_nodes),
-        sum(coordinates[node][1] for node in component_nodes) / len(component_nodes),
-    )
+
+def _prepare_street_groups(
+    edges: list[Edge], component: set[int], neutral: set[str],
+    street_names: dict[tuple[str, str], str], selected_nodes: set[str],
+    selected_label: str, label_by_node: dict[str, set[str]],
+) -> dict[str, list[StreetGroup]]:
     named = _named_components(edges, component, street_names)
-    groups_by_node: dict[str, list[tuple[str, set[int], set[str], set[str]]]] = (
-        defaultdict(list)
-    )
+    groups_by_node: dict[str, list[StreetGroup]] = defaultdict(list)
     for name, groups in named.items():
         for group in groups:
             nodes = {
                 node for position in group
                 for node in (edges[position].source, edges[position].target)
             }
-            starts = sorted(nodes & selected_nodes, key=node_sort_key)
+            starts = nodes & selected_nodes
             internal = nodes - neutral
             if not starts or not internal:
                 continue
@@ -253,17 +231,20 @@ def _choose_divider(
                 node for node in nodes & neutral
                 if label_by_node[node] - {selected_label}
             }
+            street = StreetGroup(name, group, starts, ends,
+                                 _street_adjacency(edges, group))
             for node in internal:
-                groups_by_node[node].append(
-                    (name, group, set(starts), ends)
-                )
-    if not groups_by_node:
-        return None
+                groups_by_node[node].append(street)
+    return groups_by_node
 
+
+def _candidate_order(
+    nodes, coordinates: dict[str, tuple[float, float]], center: tuple[float, float],
+) -> list[str]:
     # Steps 5 and 7-9: longitude is the horizontal coordinate. Start at the
     # candidate nearest the centroid, then alternate right and left.
     horizontal = sorted(
-        groups_by_node,
+        nodes,
         key=lambda node: (coordinates[node][1], coordinates[node][0], node_sort_key(node)),
     )
     middle = min(
@@ -280,60 +261,68 @@ def _choose_divider(
             candidate_order.append(horizontal[middle_index - offset])
         offset += 1
 
-    for candidate in candidate_order:
-        groups = sorted(
-            groups_by_node[candidate], key=lambda item: (min(item[1]), item[0])
-        )
-        for _name, group, starts, ends in groups:
-            for source in sorted(starts, key=node_sort_key):
-                for target in sorted(ends, key=node_sort_key):
-                    if target == source:
-                        continue
-                    path = _path_through(edges, group, source, candidate, target)
-                    if path is None or any(node in neutral for node in path[1:-1]):
-                        continue
-                    divider_positions = _path_positions(edges, group, path)
-                    new_neutral = neutral | set(path)
-                    new_boundaries = boundary_positions | divider_positions
-                    parts = _local_components(
-                        edges, new_neutral, component, new_boundaries
-                    )
-                    if len(parts) >= 2:
-                        return path, divider_positions, parts
+    return candidate_order
+
+
+def _evaluate_cut(edges, component, neutral, boundary_positions, street,
+                  source, candidate, target, incident):
+    path = _path_through(street.adjacency, source, candidate, target)
+    if path is None or any(node in neutral for node in path[1:-1]):
+        return None
+    divider_positions = _path_positions(edges, street.positions, path)
+    parts = _local_components(
+        edges, neutral | set(path), component,
+        boundary_positions=boundary_positions | divider_positions, incident=incident,
+    )
+    if len(parts) >= 2:
+        return path, divider_positions, parts
     return None
 
 
-def _attach_optional(
-    geometry: CoordinateGeometry, required: list[Edge], assignments: list[int],
-) -> tuple[list[Edge], list[int]]:
-    edges = _graph_edges(geometry)
-    incident: dict[str, list[int]] = defaultdict(list)
-    for position, edge in enumerate(edges):
-        incident[edge.source].append(position)
-        incident[edge.target].append(position)
-    best: list[tuple[int, int] | None] = [None] * len(edges)
-    pending = []
-    for edge, cluster in zip(required, assignments):
-        best[edge.index - 1] = (0, cluster)
-        heapq.heappush(pending, (0, cluster, edge.index - 1))
-    while pending:
-        distance, cluster, position = heapq.heappop(pending)
-        if best[position] != (distance, cluster):
-            continue
-        edge = edges[position]
-        neighbours = {
-            neighbour for node in (edge.source, edge.target)
-            for neighbour in incident[node]
-        }
-        for neighbour in neighbours:
-            candidate = (distance + 1, cluster)
-            if best[neighbour] is None or candidate < best[neighbour]:
-                best[neighbour] = candidate
-                heapq.heappush(pending, (*candidate, neighbour))
-    if any(value is None for value in best):
-        raise ValueError("hay una arista opcional desconectada de la zona obligatoria")
+def _choose_divider(
+    edges: list[Edge], component: set[int], neutral: set[str],
+    boundary_positions: set[int], coordinates: dict[str, tuple[float, float]],
+    street_names: dict[tuple[str, str], str], reasons: dict[int, set[str]],
+    incident: dict[str, list[int]],
+) -> tuple[list[str], set[int], list[set[int]]] | None:
+    boundaries = _bordering_boundaries(
+        edges, component, boundary_positions, street_names, reasons, coordinates
+    )
+    if not boundaries:
+        return None
+    selected = boundaries[0]
+    label_by_node: dict[str, set[str]] = defaultdict(set)
+    for boundary in boundaries:
+        for node in boundary.nodes:
+            label_by_node[node].add(boundary.label)
 
-    return edges, [value[1] for value in best if value is not None]
+    component_nodes = {
+        node for position in component
+        for node in (edges[position].source, edges[position].target)
+    }
+    center = (
+        sum(coordinates[node][0] for node in component_nodes) / len(component_nodes),
+        sum(coordinates[node][1] for node in component_nodes) / len(component_nodes),
+    )
+    groups_by_node = _prepare_street_groups(
+        edges, component, neutral, street_names,
+        selected.nodes, selected.label, label_by_node,
+    )
+    if not groups_by_node:
+        return None
+    for candidate in _candidate_order(groups_by_node, coordinates, center):
+        groups = sorted(groups_by_node[candidate],
+                        key=lambda street: (min(street.positions), street.name))
+        for street in groups:
+            for source in sorted(street.starts, key=node_sort_key):
+                for target in sorted(street.ends, key=node_sort_key):
+                    if target == source:
+                        continue
+                    cut = _evaluate_cut(edges, component, neutral, boundary_positions,
+                                        street, source, candidate, target, incident)
+                    if cut is not None:
+                        return cut
+    return None
 
 
 def _boundary_memberships(
@@ -368,16 +357,111 @@ def _boundary_memberships(
     return memberships
 
 
+def _street_endpoints(
+    edges: list[Edge], component: set[int], neutral: set[str],
+    names: dict[tuple[str, str], str],
+) -> tuple[str, str] | None:
+    links = {edge_key(edges[pos].source, edges[pos].target) for pos in component}
+    # The component is already connected. A connected graph with two leaves,
+    # no loops and no degree above two is a single physical path.
+    if any(source == target for source, target in links):
+        return None
+    degree = Counter(node for link in links for node in link)
+    ends = {node for node, count in degree.items() if count == 1}
+    if len(ends) != 2 or max(degree.values()) > 2 or ends != neutral.intersection(degree):
+        return None
+    if len(links) > 1:
+        street_names = {names.get(link) for link in links}
+        if len(street_names) != 1 or not all(street_names):
+            return None
+    first, second = sorted(ends, key=node_sort_key)
+    return first, second
+
+
+def _absorb_street_components(
+    edges: list[Edge], components: list[set[int]], neutral: set[str],
+    names: dict[tuple[str, str], str], boundary_ids: set[int], limit: int,
+    assignments: list[int],
+) -> int:
+    candidates = {}
+    incident: dict[str, set[int]] = defaultdict(set)
+    sizes = [0] + [len(component) for component in components]
+    # Components are already sorted by their smallest original record ID.
+    for cluster, component in enumerate(components, start=1):
+        if all(edges[pos].index not in boundary_ids for pos in component):
+            ends = _street_endpoints(edges, component, neutral, names)
+            if ends is not None:
+                candidates[cluster] = ends
+                continue
+        for pos in component:
+            edge = edges[pos]
+            if edge.index not in boundary_ids:
+                incident[edge.source].add(cluster)
+                incident[edge.target].add(cluster)
+
+    for cluster, (first, second) in candidates.items():
+        for target in sorted(incident[first] & incident[second]):
+            if sizes[target] + sizes[cluster] <= limit:
+                for pos in components[cluster - 1]:
+                    assignments[pos] = target
+                sizes[target] += sizes[cluster]
+                sizes[cluster] = 0
+                break
+    return max(sizes)
+
+
+def _classify_boundaries(
+    all_edges: list[Edge], required_boundary_ids: set[int],
+    reasons: dict[int, set[str]], names: dict[tuple[str, str], str],
+) -> dict[int, tuple[str, str]]:
+    boundary_labels = {}
+    for graph_position, edge in enumerate(all_edges):
+        shared = reasons.get(int(edge.source), set()) & reasons.get(int(edge.target), set())
+        dividers = sorted(reason for reason in shared if reason.startswith("divider_"))
+        if dividers:
+            boundary_labels[graph_position] = ("divider", dividers[0])
+        elif edge.index in required_boundary_ids or shared & {"avenida", "primary"}:
+            name = names.get(edge_key(edge.source, edge.target))
+            boundary_labels[graph_position] = ("street", name or "")
+
+    return boundary_labels
+
+
+def _assignment_seeds(edges, assignments, all_edges, memberships,
+                      required_boundary_ids, zones):
+    seeds = [(edge, cluster) for edge, cluster in zip(edges, assignments) if cluster]
+    # A shared road can propagate reachability to optional records. Its
+    # physical label is written only after positive assignment is complete.
+    for graph_position, clusters in memberships.items():
+        if clusters:
+            edge = all_edges[graph_position]
+            if edge.index in required_boundary_ids or (zones is not None and not zones[graph_position]):
+                seeds.append((edge, clusters[0]))
+    if not seeds:
+        raise ValueError("Streets no encontro barrios adyacentes a las fronteras")
+    return zip(*seeds)
+
+
+def _apply_shared_boundaries(all_edges, all_assignments, memberships, reasons):
+    for graph_position, clusters in memberships.items():
+        if len(clusters) < 2:
+            continue
+        all_edges[graph_position] = replace(all_edges[graph_position], shared_clusters=clusters)
+        all_assignments[graph_position] = -1
+        for node in (all_edges[graph_position].source, all_edges[graph_position].target):
+            reasons.setdefault(int(node), set()).add("frontera_compartida")
+
+
 def straight_divider_clusters(
     geometry: CoordinateGeometry, percentage: float,
     neutral_node_data: dict[int, tuple[str, ...]],
     street_names: dict[tuple[str, str], str] | None = None,
-) -> tuple[list[Edge], list[int], int, dict[int, tuple[str, ...]], int]:
-    if not math.isfinite(percentage) or not 0 < percentage <= 100:
-        raise ValueError("k debe ser un porcentaje mayor que 0 y menor o igual que 100")
+) -> PartitionResult:
     if not geometry.coordinates:
         raise ValueError("el algoritmo requiere --coords")
-    edges = _required_edges(geometry)
+    prepared = prepare_partition(geometry)
+    edges = prepared.required
+    maximum_cluster_edges = generation_limit(len(edges), percentage)
     reasons = {
         node: set(values) for node, values in neutral_node_data.items()
         if (
@@ -388,16 +472,12 @@ def straight_divider_clusters(
     names = street_names or {}
     neutral = {str(node) for node in reasons}
     boundary_positions = {
-        position for position, edge in enumerate(edges)
+        required_position for required_position, edge in enumerate(edges)
         if edge.source in neutral and edge.target in neutral
     }
-    components = _local_components(edges, neutral, boundary_positions=boundary_positions)
-    required_edge_count = len(edges)
-    maximum_cluster_edges = math.floor(required_edge_count * percentage / 100)
-    if maximum_cluster_edges < 1:
-        raise ValueError(
-            "el porcentaje es demasiado pequeno para formar un cluster de una arista"
-        )
+    components = _local_components(
+        edges, neutral, boundary_positions=boundary_positions, incident=prepared.required_incident,
+    )
     divider_count = 0
     while components:
         largest = min(components, key=lambda item: (-len(item), min(item)))
@@ -405,7 +485,7 @@ def straight_divider_clusters(
             break
         divider = _choose_divider(
             edges, largest, neutral, boundary_positions,
-            geometry.coordinates, names, reasons,
+            geometry.coordinates, names, reasons, prepared.required_incident,
         )
         if divider is None:
             raise ValueError(
@@ -424,50 +504,33 @@ def straight_divider_clusters(
 
     components.sort(key=min)
     assignments = [0] * len(edges)
-    assignment_sizes: dict[int, int] = defaultdict(int)
     for cluster, component in enumerate(components, start=1):
-        for position in component:
-            assignments[position] = cluster
-            assignment_sizes[cluster] += 1
+        for required_position in component:
+            assignments[required_position] = cluster
+
+    all_edges = prepared.edges
+    required_boundary_ids = {edges[required_position].index
+                             for required_position in boundary_positions}
+    boundary_labels = _classify_boundaries(all_edges, required_boundary_ids, reasons, names)
+
+    maximum = _absorb_street_components(
+        edges, components, neutral, names,
+        {all_edges[pos].index for pos in boundary_labels}, maximum_cluster_edges,
+        assignments,
+    )
     incident: dict[str, set[int]] = defaultdict(set)
     for edge, cluster in zip(edges, assignments):
         if cluster:
             incident[edge.source].add(cluster)
             incident[edge.target].add(cluster)
-
-    all_edges = _graph_edges(geometry)
-    removed = {edges[position].index for position in boundary_positions}
-    boundary_labels = {}
-    for position, edge in enumerate(all_edges):
-        shared = reasons.get(int(edge.source), set()) & reasons.get(int(edge.target), set())
-        dividers = sorted(reason for reason in shared if reason.startswith("divider_"))
-        if dividers:
-            boundary_labels[position] = ("divider", dividers[0])
-        elif edge.index in removed or shared & {"avenida", "primary"}:
-            name = names.get(edge_key(edge.source, edge.target))
-            boundary_labels[position] = ("street", name or "")
-
     memberships = _boundary_memberships(all_edges, boundary_labels, incident)
-    seeds = [(edge, cluster) for edge, cluster in zip(edges, assignments) if cluster]
-    # A shared road can propagate reachability to optional records. Its
-    # physical label is written only after positive assignment is complete.
-    for position, clusters in memberships.items():
-        if clusters:
-            edge = all_edges[position]
-            if edge.index in removed or (geometry.zones and not geometry.zones[position]):
-                seeds.append((edge, clusters[0]))
-    if not seeds:
-        raise ValueError("Streets no encontro barrios adyacentes a las fronteras")
-    seed_edges, seed_clusters = zip(*seeds)
-    all_edges, all_assignments = _attach_optional(geometry, seed_edges, seed_clusters)
-    for position, clusters in memberships.items():
-        if len(clusters) < 2:
-            continue
-        all_edges[position] = replace(all_edges[position], shared_clusters=clusters)
-        all_assignments[position] = -1
-        for node in (all_edges[position].source, all_edges[position].target):
-            reasons.setdefault(int(node), set()).add("frontera_compartida")
+    seed_edges, seed_clusters = _assignment_seeds(
+        edges, assignments, all_edges, memberships, required_boundary_ids, geometry.zones,
+    )
+    all_edges, all_assignments = attach_optional(
+        all_edges, prepared.incident, seed_edges, seed_clusters,
+    )
+    _apply_shared_boundaries(all_edges, all_assignments, memberships, reasons)
 
-    maximum = max(assignment_sizes.values(), default=0)
     normalized = {node: tuple(sorted(values)) for node, values in reasons.items()}
-    return all_edges, all_assignments, maximum, normalized, divider_count
+    return PartitionResult(all_edges, all_assignments, maximum, normalized, divider_count)

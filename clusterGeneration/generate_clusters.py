@@ -6,24 +6,20 @@ import math
 from pathlib import Path
 import sys
 
-try:
-    from .bfs_impl import bfs_clusters
-    from .divider_impl import straight_divider_clusters
-    from .io_impl import (
-        infer_node_count, read_coordinate_geometry, read_graph_clusters,
-        read_neutral_nodes, read_osm_street_names, read_solution,
-        write_clusters, write_neutral_nodes,
-    )
-    from .model import CoordinateGeometry, Edge
-except ImportError:  # Direct execution from the repository root.
-    from bfs_impl import bfs_clusters
-    from divider_impl import straight_divider_clusters
-    from io_impl import (
-        infer_node_count, read_coordinate_geometry, read_graph_clusters,
-        read_neutral_nodes, read_osm_street_names, read_solution,
-        write_clusters, write_neutral_nodes,
-    )
-    from model import CoordinateGeometry, Edge
+if not __package__:  # Keep python3 clusterGeneration/generate_clusters.py working.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from clusterGeneration.bfs_impl import bfs_clusters
+from clusterGeneration.divider_impl import straight_divider_clusters
+from clusterGeneration.io_impl import (
+    infer_node_count, read_coordinate_geometry, read_graph_clusters,
+    read_neutral_nodes, read_osm_street_names, read_solution,
+    write_clusters, write_neutral_nodes,
+)
+from clusterGeneration.model import CoordinateGeometry, Edge
+from clusterGeneration.partition_common import (
+    generation_limit, required_record_count, validate_percentage,
+)
 
 
 def _arguments() -> argparse.Namespace:
@@ -81,20 +77,19 @@ def _graph_only(options: argparse.Namespace, geometry: CoordinateGeometry,
         read_osm_street_names(options.osm, options.node_mapping, geometry)
         if options.osm else None
     )
-    edges, assignments, maximum, effective_neutral, divider_count = (
+    partition = (
         bfs_clusters(geometry, options.percentage)
         if options.strategy == "bfs" else
         straight_divider_clusters(geometry, options.percentage, neutral, names)
     )
-    required_count = sum(
-        zone != 0 for zone in (geometry.zones or [1] * len(edges))
-    )
+    edges, assignments = partition.edges, partition.assignments
+    required_count = required_record_count(geometry)
     incident = {}
     for edge, cluster in zip(edges, assignments):
         for node in (int(edge.source), int(edge.target)):
             incident.setdefault(node, set()).add(cluster)
     neutral_reasons = {
-        node: set(reasons) for node, reasons in effective_neutral.items()
+        node: set(reasons) for node, reasons in partition.neutral_nodes.items()
     }
     for node, clusters in incident.items():
         if len(clusters) > 1:
@@ -103,8 +98,11 @@ def _graph_only(options: argparse.Namespace, geometry: CoordinateGeometry,
         node: tuple(sorted(reasons)) for node, reasons in neutral_reasons.items()
     }
     write_clusters(
-        output, edges, assignments, options.percentage, required_count, maximum,
-        len(effective_neutral), divider_count, pre_solver=True,
+        output, edges, assignments, options.percentage, required_count=required_count,
+        target_size=generation_limit(required_count, options.percentage),
+        maximum_required_size=partition.maximum_required_size,
+        neutral_node_count=len(effective_neutral), divider_count=partition.divider_count,
+        pre_solver=True,
     )
     if options.neutral_nodes_output:
         write_neutral_nodes(options.neutral_nodes_output, effective_neutral, node_count)
@@ -118,12 +116,16 @@ def _solution(options: argparse.Namespace, geometry: CoordinateGeometry,
         options.graph_clusters, geometry
     )
     percentage = options.percentage if options.percentage is not None else stored_percentage
-    if percentage is None or not math.isfinite(percentage) or not 0 < percentage <= 100:
+    if percentage is None:
         raise ValueError("falta un porcentaje objetivo valido")
+    validate_percentage(percentage)
+    required_count = required_record_count(geometry)
     edges = read_solution(options.solution)
     write_clusters(
         output, edges, _project(edges, geometry, graph_clusters), percentage,
-        len(graph_clusters), maximum,
+        required_count=required_count,
+        target_size=max(1, math.floor(required_count * percentage / 100)),
+        maximum_required_size=maximum,
     )
 
 

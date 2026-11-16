@@ -29,5 +29,32 @@ tramo hasta ese extremo en neutro separa efectivamente el cluster.
 Sólo `avenida` y `primary` forman la red neutra inicial. Los tramos creados por
 el algoritmo se conservan como `divider_N`. La proporción indicada con
 `--percentage` es `p`: el límite crece con la cantidad de aristas obligatorias
-del input y no altera la selección de la calle divisoria. Las aristas opcionales
-heredan después el cluster obligatorio más cercano y no cuentan para el límite.
+del input y no altera la selección de la calle divisoria.
+
+Después de elegir los divisores, un componente obligatorio que sea un único
+tramo de calle entre dos nodos neutros puede incorporarse a un cluster vecino
+de ambos extremos. Se consideran solo vecinos obligatorios que no sean
+fronteras ni otros tramos candidatos. En orden del menor ID de registro de
+cada tramo, se elige el vecino común de menor ID con capacidad dentro de `L`.
+Los registros paralelos cuentan una vez para reconocer la forma del tramo y
+por separado para calcular su tamaño. Luego se recalculan las pertenencias de
+las fronteras. Las aristas opcionales heredan el cluster obligatorio más
+cercano y no cuentan para el límite.
+
+## Contratos de implementación y metadatos
+
+BFS y Streets comparten la preparación de registros, incidencias, límite de
+requeridos y asignación de opcionales en `partition_common.py`. El resultado
+`PartitionResult` expone `edges`, `assignments`, `maximum_required_size`,
+`neutral_nodes` y `divider_count`; conserva también el desempaquetado posicional.
+`CoordinateGeometry` conserva el mapa `virtual_to_edge` para proyección; ya no
+almacena `virtual_to_original` ni `deposit_adjacent`.
+
+`write_clusters` recibe por nombre `required_count`, `target_size` y
+`maximum_required_size`; no infiere la política a partir de la salida.
+`aristas_originales_activas` cuenta todos los requeridos del grafo, incluidas
+las fronteras físicas. El máximo cuenta solo requeridos con cluster positivo,
+excluyendo opcionales y fronteras `-1`, también al releer y proyectar una
+partición. La proyección valida el porcentaje, pero admite un objetivo menor
+que una arista y escribe en ese caso el objetivo histórico de una arista.
+La generación exige `floor(|E| * p / 100) >= 1`.

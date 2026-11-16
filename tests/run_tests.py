@@ -13,8 +13,8 @@ SOLVER = ROOT / "solverExec"
 PATH_SORTER = ROOT / "pathSortExec"
 PATH_CLUSTER_SORTER = ROOT / "pathSortClusterExec"
 BEST_CLUSTER_SOLVER = ROOT / "bestClusterPathExec"
-sys.path.insert(0, str(ROOT / "clusterGeneration"))
-from generate_clusters import read_solution, write_clusters
+sys.path.insert(0, str(ROOT))
+from clusterGeneration.io_impl import read_solution, write_clusters
 
 
 def check(condition, message):
@@ -384,7 +384,9 @@ def main():
         rcpp_output = Path(directory) / "data" / "2" / "min_dist_2.dat"
         clusters = Path(directory) / "clusters_2.dat"
         cluster_edges = read_solution(rcpp_output)
-        write_clusters(clusters, cluster_edges, [1] * len(cluster_edges), 100)
+        write_clusters(clusters, cluster_edges, [1] * len(cluster_edges), 100,
+                       required_count=len(cluster_edges), target_size=len(cluster_edges),
+                       maximum_required_size=len(cluster_edges))
         result = run([path_cluster_sorter, FIXTURES / "feasible.dat",
                       FIXTURES / "turns.dat", rcpp_output, clusters,
                       "--lookahead", "3", "--branch-width", "4"], directory, 0)
