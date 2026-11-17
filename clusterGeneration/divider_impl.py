@@ -8,10 +8,16 @@ import math
 
 if __package__:
     from .model import CoordinateGeometry, Edge, PartitionResult, edge_key, node_sort_key
-    from .partition_common import attach_optional, edge_incidence, generation_limit, prepare_partition
+    from .partition_common import (
+        attach_optional, edge_incidence, generation_limit,
+        geographic_distance as _distance, prepare_partition,
+    )
 else:
     from model import CoordinateGeometry, Edge, PartitionResult, edge_key, node_sort_key
-    from partition_common import attach_optional, edge_incidence, generation_limit, prepare_partition
+    from partition_common import (
+        attach_optional, edge_incidence, generation_limit,
+        geographic_distance as _distance, prepare_partition,
+    )
 
 
 def _local_components(
@@ -43,14 +49,6 @@ def _local_components(
                         pending.append(neighbour)
         result.append(component)
     return result
-
-
-def _distance(coordinates: dict[str, tuple[float, float]], source: str,
-              target: str) -> float:
-    x1, y1 = coordinates[source]
-    x2, y2 = coordinates[target]
-    latitude = math.radians((x1 + x2) / 2)
-    return math.hypot(x2 - x1, (y2 - y1) * math.cos(latitude))
 
 
 def _boundary_name(
@@ -430,10 +428,10 @@ def _classify_boundaries(
 def _assignment_seeds(edges, assignments, all_edges, memberships,
                       required_boundary_ids, zones):
     seeds = [(edge, cluster) for edge, cluster in zip(edges, assignments) if cluster]
-    # A shared road can propagate reachability to optional records. Its
-    # physical label is written only after positive assignment is complete.
+    # Shared corridors remain traversable but cannot seed their lowest ID
+    # as an exclusive owner of nearby optional records.
     for graph_position, clusters in memberships.items():
-        if clusters:
+        if len(clusters) == 1:
             edge = all_edges[graph_position]
             if edge.index in required_boundary_ids or (zones is not None and not zones[graph_position]):
                 seeds.append((edge, clusters[0]))
@@ -528,7 +526,7 @@ def straight_divider_clusters(
         edges, assignments, all_edges, memberships, required_boundary_ids, geometry.zones,
     )
     all_edges, all_assignments = attach_optional(
-        all_edges, prepared.incident, seed_edges, seed_clusters,
+        all_edges, prepared.incident, seed_edges, seed_clusters, geometry.coordinates,
     )
     _apply_shared_boundaries(all_edges, all_assignments, memberships, reasons)
 

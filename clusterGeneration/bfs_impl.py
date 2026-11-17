@@ -35,6 +35,6 @@ def bfs_clusters(geometry, percentage) -> PartitionResult:
                     pending.append(neighbour)
         maximum = max(maximum, size)
     all_edges, all_assignments = attach_optional(
-        prepared.edges, prepared.incident, edges, assignments
+        prepared.edges, prepared.incident, edges, assignments, geometry.coordinates
     )
     return PartitionResult(all_edges, all_assignments, maximum, {}, 0)

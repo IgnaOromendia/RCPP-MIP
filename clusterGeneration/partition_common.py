@@ -41,6 +41,14 @@ def edge_incidence(edges: list[Edge]) -> dict[str, list[int]]:
     return incident
 
 
+def geographic_distance(coordinates: dict[str, tuple[float, float]],
+                        source: str, target: str) -> float:
+    x1, y1 = coordinates[source]
+    x2, y2 = coordinates[target]
+    latitude = math.radians((x1 + x2) / 2)
+    return math.hypot(x2 - x1, (y2 - y1) * math.cos(latitude))
+
+
 @dataclass
 class PreparedPartition:
     edges: list[Edge]
@@ -65,29 +73,44 @@ def prepare_partition(geometry: CoordinateGeometry) -> PreparedPartition:
 def attach_optional(
     edges: list[Edge], incident: dict[str, list[int]],
     required: Sequence[Edge], assignments: Sequence[int],
+    coordinates: dict[str, tuple[float, float]],
 ) -> tuple[list[Edge], list[int]]:
-    best: list[tuple[int, int] | None] = [None] * len(edges)
+    """Assign edge midpoints by network distance to the seeded interiors.
+
+    Proximity ignores traffic directions. Coordinate-free BFS retains unit
+    lengths. Shared boundaries are traversable, without an exclusive seed.
+    """
+    lengths = [geographic_distance(coordinates, edge.source, edge.target)
+               if coordinates else 1.0 for edge in edges]
+    fixed = {edge.index: cluster for edge, cluster in zip(required, assignments)}
+    best: dict[str, tuple[float, int]] = {}
     pending = []
-    for edge, cluster in zip(required, assignments):
-        best[edge.index - 1] = (0, cluster)
-        heapq.heappush(pending, (0, cluster, edge.index - 1))
+    for edge in required:
+        cluster = fixed[edge.index]
+        for node in (edge.source, edge.target):
+            candidate = (0.0, cluster)
+            if node not in best or candidate < best[node]:
+                best[node] = candidate
+                heapq.heappush(pending, (*candidate, node))
     while pending:
-        distance, cluster, position = heapq.heappop(pending)
-        if best[position] != (distance, cluster):
+        distance, cluster, node = heapq.heappop(pending)
+        if best[node] != (distance, cluster):
             continue
-        edge = edges[position]
-        neighbours = {
-            neighbour for node in (edge.source, edge.target)
-            for neighbour in incident[node]
-        }
-        for neighbour in neighbours:
-            candidate = (distance + 1, cluster)
-            if best[neighbour] is None or candidate < best[neighbour]:
+        for position in incident[node]:
+            edge = edges[position]
+            neighbour = edge.target if node == edge.source else edge.source
+            candidate = (distance + lengths[position], cluster)
+            if neighbour not in best or candidate < best[neighbour]:
                 best[neighbour] = candidate
                 heapq.heappush(pending, (*candidate, neighbour))
-    if any(value is None for value in best):
-        raise ValueError("hay una arista opcional desconectada de la zona obligatoria")
 
-    return edges, [value[1] for value in best if value is not None]
+    result = []
+    for edge in edges:
+        if edge.source not in best or edge.target not in best:
+            raise ValueError("hay una arista opcional desconectada de la zona obligatoria")
+        # Half the optional's length is common to both approaches to its midpoint.
+        result.append(fixed[edge.index] if edge.index in fixed else
+                      min(best[edge.source], best[edge.target])[1])
+    return edges, result
 
 

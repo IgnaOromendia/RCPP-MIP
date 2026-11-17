@@ -38,8 +38,19 @@ fronteras ni otros tramos candidatos. En orden del menor ID de registro de
 cada tramo, se elige el vecino común de menor ID con capacidad dentro de `L`.
 Los registros paralelos cuentan una vez para reconocer la forma del tramo y
 por separado para calcular su tamaño. Luego se recalculan las pertenencias de
-las fronteras. Las aristas opcionales heredan el cluster obligatorio más
-cercano y no cuentan para el límite.
+las fronteras. Las aristas opcionales heredan el cluster interior más cercano
+por distancia física a través de la red y no cuentan para el límite. Se usa
+una búsqueda multifuente desde los extremos de las calles interiores, con
+longitudes geográficas de los tramos; cada opcional se asigna según la distancia
+a su punto medio. La proximidad ignora los sentidos de circulación: no es un
+certificado de accesibilidad del recorrido. Los empates eligen el menor ID.
+
+Las fronteras compartidas conservan todas sus pertenencias y pueden atravesarse
+para medir distancia, pero no actúan como semillas exclusivas de su primer
+barrio. Una frontera con un único barrio sí puede propagar ese barrio. Así se
+evita extender artificialmente el barrio de menor ID desde una frontera
+compartida hacia un acceso interior vecino. Sin coordenadas, BFS conserva
+longitudes unitarias como alternativa; Streets exige coordenadas.
 
 ## Contratos de implementación y metadatos
 

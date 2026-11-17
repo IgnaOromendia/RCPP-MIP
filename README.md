@@ -302,8 +302,12 @@ cercanos no se convierte accidentalmente en una frontera.
 Los clusters se forman sólo con las aristas obligatorias (`zona != 0`) y el
 HTML oculta las calles opcionales (`zona 0`). Para conservar el contrato del
 tuner, esas calles opcionales siguen presentes en `graph_clusters_N.dat`, pero
-heredan después el cluster obligatorio más cercano y no influyen en la
-partición.
+heredan después el cluster interior más cercano por distancia física siguiendo
+la red, usando las coordenadas, y no influyen en la partición de los requeridos.
+Las fronteras compartidas conservan sus pertenencias y no propagan exclusivamente
+el barrio de menor número. La cercanía ignora los sentidos de circulación;
+los empates eligen el menor ID. En BFS sin coordenadas se usan tramos de longitud
+unitaria.
 
 La calle divisoria conserva su nombre en todo el recorrido y no atraviesa una
 tercera frontera. Si el cluster más grande no tiene una calle así, el algoritmo
