@@ -1,5 +1,4 @@
 #include <model/BestClusterPathSolver.h>
-#include <stdexcept>
 
 BestClusterPathSolver::BestClusterPathSolver(const SuperGraph& super_graph, const set<int>& neutral_edges, ModelOptions options)
     : RCPPSolver(super_graph, 1, options) {
@@ -15,11 +14,8 @@ BestClusterPathSolver::BestClusterPathSolver(const SuperGraph& super_graph, cons
 
 void BestClusterPathSolver::set_objective() {
     IloExpr objective = create_expression();
-    for (int vehicle = 1; vehicle < _trucks; ++vehicle) {
-        for (const int arc_id : _neutral_arc_ids) {
-            objective += _Y[arc_id][vehicle];
-        }
-    }
+    for (const int arc_id : _neutral_arc_ids)
+        objective += _Y[arc_id][1];
     add_minimization_objective(objective);
     objective.end();
 }

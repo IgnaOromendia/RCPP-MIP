@@ -1,14 +1,11 @@
 #ifndef CLUSTER_SUB_PROBLEM_BUILDER_H
 #define CLUSTER_SUB_PROBLEM_BUILDER_H
 
-#include <graph/Graph.h>
 #include <graph/SuperGraph.h>
 #include <graph/NeutralExpandedGraph.h>
 #include <model/ClusterBoundary.h>
-#include <algorithm>
 #include <map>
 #include <memory>
-#include <set>
 #include <vector>
 #include <utility>
 
@@ -20,29 +17,17 @@ struct ClusterArcMapping {
 struct ClusterProblem {
     int cluster = 0;
     ClusterBoundary boundary;
-    Instance instance;
     unique_ptr<SuperGraph> super_graph;
     ClusterArcMapping mapping;
 
-    ClusterProblem(int cluster, ClusterBoundary boundary, const NeutralExpandedGraph& expanded_graph)
-        : cluster(cluster), boundary(std::move(boundary)) {
-            instance.vehicles = max(
-                1, static_cast<int>(this->boundary.optimized_visit_count()));
-            instance.nodes = expanded_graph.nodes_amount();
-            instance.turns = expanded_graph.get_turns();
-            instance.illegal_turns = expanded_graph.get_illegal_turns();
-        }
+    ClusterProblem(int cluster, ClusterBoundary boundary)
+        : cluster(cluster), boundary(std::move(boundary)) {}
 
     void add_mapping(const SuperArc& local_arc, const SuperArc& global_arc) {
         mapping.local_to_global_arc[local_arc.id] = global_arc.id;
         mapping.local_to_global_node[local_arc.from] = global_arc.from;
         mapping.local_to_global_node[local_arc.to] = global_arc.to;
     }
-
-    int local_to_global_node(int local) {
-        return mapping.local_to_global_node.at(local);
-    }
-    
 };
 
 class ClusterSubProblemBuilder {
@@ -65,17 +50,7 @@ private:
 
     bool _services_reassigned = false;
 
-    vector<ClusterProblem> problems;
-    map<int, size_t> problem_index;
-
-    map<int, vector<int>> global_edge_by_cluster;
-
-    // cluster → arista global → vehículo lógico local
-    map<int, map<int, int>> local_vehicle_by_global_edge;
-
     void service_assignments();
-    void assign_edges(const vector<int>& global_edge_ids, bool bidirectional);
-    
 };
 
 #endif

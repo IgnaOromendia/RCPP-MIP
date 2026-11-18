@@ -6,6 +6,8 @@
 #include <model/SolutionEulerCircuit.h>
 #include <graph/SuperGraph.h>
 #include <map>
+#include <utility>
+#include <vector>
 
 class ClusterSegmentProcessor {
 public:
@@ -24,8 +26,14 @@ private:
         vector<int> service_edge_ids;
         bool needs_optimization = false;
 
-        ClusterVisit finish(int id, ClusterPortal exit) const {
-            return {id, entry, exit, service_edge_ids, !needs_optimization, needs_optimization ? vector<int>() : internal_arc_ids};
+        void require_optimization() {
+            needs_optimization = true;
+            internal_arc_ids.clear();
+        }
+
+        ClusterVisit finish(int id, ClusterPortal exit) {
+            return {id, entry, exit, std::move(service_edge_ids),
+                !needs_optimization, std::move(internal_arc_ids)};
         }
     };
 

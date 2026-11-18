@@ -1,5 +1,4 @@
 #include <model/ClusterSolutionMerger.h>
-#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -26,18 +25,15 @@ ClusterSolutionMerger::ClusterSolutionMerger(
         deposit_arc_by_edge.emplace(EdgeKey(arc->from, arc->to), arc->id);
 }
 
-Solution ClusterSolutionMerger::build_solution() {
+ClusterMergeResult ClusterSolutionMerger::build_solution() {
     add_values_from_local_solution();
     add_values_from_boundary_connectors();
     add_values_from_neutral_in_out();
 
-    Solution merged = merge();
-
-    validate_flow();
+    ClusterMergeResult result{merge(), {}};
     validate_service();
-    validate_connected();
-
-    return merged;
+    result.circuit = SolutionEulerCircuit(global_super_graph.nodes_amount(), result.solution).circuit();
+    return result;
 }
 
 Solution ClusterSolutionMerger::merge() const {
@@ -77,41 +73,6 @@ Solution ClusterSolutionMerger::merge() const {
     return merged;
 }
 
-void ClusterSolutionMerger::validate_flow() const {
-    // Verifica continuidad en todos los nodos distintos del deposito. Se usa la
-    // convencion salida positiva / entrada negativa; al final todo nodo interno
-    // debe tener balance cero contando servicio, recorridos y frontera.
-    map<int, long long> balance;
-    auto apply = [&](const map<int, long long>& values) {
-        for (const auto& [arc_id, value] : values) {
-            const SuperArc& arc = *global_super_graph.super_arc_with_id(arc_id);
-            balance[arc.from] += value;
-            balance[arc.to] -= value;
-        }
-    };
-    apply(service_value_map);
-    apply(traversals_value_map);
-
-    // El deposito puede tener balance global no nulo en esta comprobacion, por
-    // lo que solo se carga el extremo interno de cada deposit_traversal.
-    for (const auto& [arc_id, value] : deposit_value_map) {
-        const SuperArc& arc = *global_super_graph.super_arc_with_id(arc_id);
-        if (arc.from != global_super_graph.deposit())
-            balance[arc.from] += value;
-        if (arc.to != global_super_graph.deposit())
-            balance[arc.to] -= value;
-    }
-
-    // Cualquier residuo señala que falta o sobra una pieza al unir clusters,
-    // neutral_in_out, giros y deposito.
-    for (const auto& [node, value] : balance) {
-        (void) node;
-        if (value != 0)
-            throw invalid_argument(
-                "La solucion combinada no conserva continuidad");
-    }
-}
-
 void ClusterSolutionMerger::validate_service() const {
     // Acumula el servicio por registro de la instancia original. Las dos
     // orientaciones de una arista no dirigida comparten edge_id y por eso se
@@ -128,35 +89,6 @@ void ClusterSolutionMerger::validate_service() const {
         if (service_by_record[edge->id] != 1)
             throw invalid_argument(
                 "La solucion combinada no conserva todos los servicios");
-}
-
-void ClusterSolutionMerger::validate_connected() const {
-    map<int, set<int>> adjacency;
-    set<int> used_nodes;
-    auto add = [&](const map<int, long long>& values) {
-        for (const auto& [arc_id, value] : values) {
-            if (value <= 0) continue;
-            const SuperArc& arc = *global_super_graph.super_arc_with_id(arc_id);
-            adjacency[arc.from].insert(arc.to);
-            adjacency[arc.to].insert(arc.from);
-            used_nodes.insert(arc.from);
-            used_nodes.insert(arc.to);
-        }
-    };
-    add(service_value_map);
-    add(traversals_value_map);
-    add(deposit_value_map);
-
-    set<int> reached = {global_super_graph.deposit()};
-    vector<int> pending = {global_super_graph.deposit()};
-    for (size_t index = 0; index < pending.size(); ++index)
-        for (int neighbour : adjacency[pending[index]])
-            if (reached.insert(neighbour).second)
-                pending.push_back(neighbour);
-    for (int node : used_nodes)
-        if (!reached.count(node))
-            throw invalid_argument(
-                "La solucion combinada no esta conectada al deposito");
 }
 
 void ClusterSolutionMerger::add_solution(Solution sol) {
@@ -200,11 +132,12 @@ void ClusterSolutionMerger::add_values_from_local_solution() {
             const bool entry = value.from == -1;
             const int local_node = entry ? local_arc.to : local_arc.from;
             const int global_virtual = problem.mapping.local_to_global_node.at(local_node);
-            const int visit_id = visit_ids[value.vehicle - 1];
-            if (!choices[visit_id].emplace(entry,
-                    global_virtual).second)
+            auto& endpoints = choices[visit_ids[value.vehicle - 1]];
+            int& endpoint = entry ? endpoints.entry : endpoints.exit;
+            if (endpoint != VisitEndpoints::missing)
                 throw invalid_argument(
                     "La solucion local duplica un extremo de visita");
+            endpoint = global_virtual;
         }
     }
 }
@@ -227,12 +160,11 @@ void ClusterSolutionMerger::add_values_from_boundary_connectors() {
             }
 
             const auto found = choices.find(visit.id);
-            if (found == choices.end() || !found->second.count(true) ||
-                !found->second.count(false))
+            if (found == choices.end() || found->second.entry == VisitEndpoints::missing ||
+                found->second.exit == VisitEndpoints::missing)
                 throw invalid_argument("La solucion local no respeta los extremos de la visita");
 
-            const int entry = found->second.at(true);
-            const int exit = found->second.at(false);
+            const auto& [entry, exit] = found->second;
 
             if (visit.entry.kind == ClusterPortalKind::NeutralInOut)
                 validate_neutral_portal(visit.entry, entry, true);

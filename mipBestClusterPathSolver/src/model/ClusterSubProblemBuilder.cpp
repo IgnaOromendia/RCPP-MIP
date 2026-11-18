@@ -1,9 +1,10 @@
+#include <graph/Graph.h>
 #include <model/ClusterSubProblemBuilder.h>
+#include <model/Instance.h>
 #include <algorithm>
 #include <set>
 #include <stdexcept>
 #include <tuple>
-#include <utility>
 
 // Una arista fisica queda identificada por el registro original y por la
 // orientacion de sus extremos. El registro por si solo no distingue las dos
@@ -19,9 +20,10 @@ vector<ClusterProblem> ClusterSubProblemBuilder::get_subproblems() {
     // Estos indices permiten traducir luego los IDs creados por cada
     // SuperGraph local a los IDs equivalentes del SuperGraph global.
     map<PhysicalArcKey, int> global_physical_arcs;
-    map<EdgeKey, int> global_arcs;
+    map<EdgeKey, int> global_turns;
     for (const SuperArc& arc : _global_super_graph.arcs()) {
-        global_arcs.emplace(EdgeKey(arc.from, arc.to), arc.id);
+        if (arc.edge_id == -1)
+            global_turns.emplace(EdgeKey(arc.from, arc.to), arc.id);
         if (arc.edge_id >= 0 and not arc.is_neutral) {
             int from = _global_super_graph.original_node(arc.from);
             int to = _global_super_graph.original_node(arc.to);
@@ -29,13 +31,24 @@ vector<ClusterProblem> ClusterSubProblemBuilder::get_subproblems() {
         }
     }
 
-    // Construimos todos los problemas
+    map<int, vector<int>> global_edges_by_cluster;
+    auto collect_records = [&](const vector<int>& ids) {
+        for (int id : ids) {
+            const int cluster = _expanded_graph.edge_cluster(id);
+            if (cluster != 0 && _boundaries.count(cluster))
+                global_edges_by_cluster[cluster].push_back(id);
+        }
+    };
+    // Los IDs de Graph siguen el orden de registros: aristas y luego arcos.
+    collect_records(_expanded_graph.expanded_edge_ids());
+    collect_records(_expanded_graph.expanded_arc_ids());
+
+    vector<ClusterProblem> problems;
+    problems.reserve(_boundaries.size());
     for (const auto& [cluster, boundary] : _boundaries) {
-        problem_index[cluster] = problems.size();
-        problems.emplace_back(cluster, boundary, _expanded_graph);
+        ClusterProblem& problem = problems.emplace_back(cluster, boundary);
 
-        ClusterProblem& problem = problems.back();
-
+        map<int, int> local_vehicle_by_global_edge;
         set<int> deposit_nodes;
         int local_vehicle = 0;
 
@@ -45,26 +58,28 @@ vector<ClusterProblem> ClusterSubProblemBuilder::get_subproblems() {
             deposit_nodes.insert(visit.entry.global_node);
             deposit_nodes.insert(visit.exit.global_node);
             for (int edge_id : visit.service_edge_ids)
-                local_vehicle_by_global_edge[cluster][edge_id] = local_vehicle;
+                local_vehicle_by_global_edge[edge_id] = local_vehicle;
         }
 
-        problem.instance.deposit_nodes.assign(deposit_nodes.begin(), deposit_nodes.end());
-    }
+        Instance instance;
+        instance.vehicles = max(1, local_vehicle);
+        instance.nodes = _expanded_graph.nodes_amount();
+        instance.turns = _expanded_graph.get_turns();
+        instance.illegal_turns = _expanded_graph.get_illegal_turns();
+        instance.deposit_nodes.assign(deposit_nodes.begin(), deposit_nodes.end());
 
-    // Asignamos las aristas y arcos a cada problema correspondiente
-    assign_edges(_expanded_graph.expanded_edge_ids(), true);
-    assign_edges(_expanded_graph.expanded_arc_ids(), false);
+        const auto& global_edge_ids = global_edges_by_cluster[cluster];
+        for (int id : global_edge_ids) {
+            const Edge& edge = *_expanded_graph.edge_with_id(id);
+            const auto service = local_vehicle_by_global_edge.find(id);
+            const int zone = service == local_vehicle_by_global_edge.end() ? 0 : service->second;
+            auto& records = edge.is_bidirectional ? instance.edges : instance.arcs;
+            records.push_back({edge.from, edge.to, zone, edge.cost, zone == 0 ? 0 : edge.demand});
+        }
 
-    // Construimos los grafos de cada subproblmea
-    for (ClusterProblem& problem : problems) {
-        const auto ids_it = global_edge_by_cluster.find(problem.cluster);
-        const vector<int>& global_edge_ids = ids_it->second;
-
-        const Graph local_graph(problem.instance);
+        const Graph local_graph(instance);
         problem.super_graph = make_unique<SuperGraph>(
-            local_graph,
-            problem.instance.turns,
-            problem.instance.illegal_turns);
+            local_graph, instance.turns, instance.illegal_turns);
 
         // Mapear los arcos físicos locales.
         for (const SuperArc& arc : problem.super_graph->arcs()) {
@@ -84,14 +99,14 @@ vector<ClusterProblem> ClusterSubProblemBuilder::get_subproblems() {
         for (const SuperArc& arc : problem.super_graph->arcs()) {
             if (arc.edge_id != -1) continue;
 
-            int from = problem.local_to_global_node(arc.from);
-            int to = problem.local_to_global_node(arc.to);
+            int from = problem.mapping.local_to_global_node.at(arc.from);
+            int to = problem.mapping.local_to_global_node.at(arc.to);
 
-            problem.mapping.local_to_global_arc[arc.id] = global_arcs.at(EdgeKey(from, to));
+            problem.mapping.local_to_global_arc[arc.id] = global_turns.at(EdgeKey(from, to));
         }
     }
 
-    return std::move(problems);
+    return problems;
 }
 
 // Find required originals missing from the circuit before assigning local vehicles.
@@ -118,49 +133,5 @@ void ClusterSubProblemBuilder::service_assignments() {
         visit.passthrough = false;
         visit.passthrough_arc_ids.clear();
         _services_reassigned = true;
-    }
-}
-
-void ClusterSubProblemBuilder::assign_edges(
-    const vector<int>& global_edge_ids,
-    bool bidirectional) {
-    for (int global_edge_id : global_edge_ids) {
-        const int cluster = _expanded_graph.edge_cluster(global_edge_id);
-
-        // Los registros del cluster 0 son conectores sinteticos (in-out) entre clusters.
-        // Forman parte del supergrafo global, pero no del recorrido interno de
-        // ningun subproblema.
-        if (cluster == 0) continue;
-
-        const auto problem_it = problem_index.find(cluster);
-        if (problem_it == problem_index.end()) {
-            // Un cluster formado solo por registros opcionales puede no haber
-            // sido visitado por la solucion global y, por lo tanto, no tener
-            // portales ni un subproblema que optimizar.
-            continue;
-        }
-        const size_t problem_idx = problem_it->second;
-
-        ClusterProblem& problem = problems.at(problem_idx);
-        const Edge& edge = *_expanded_graph.edge_with_id(global_edge_id);
-        InstanceEdge problem_edge{
-            edge.from,
-            edge.to,
-            edge.zone,
-            edge.cost,
-            edge.demand,
-        };
-
-        const auto& assignments = local_vehicle_by_global_edge[cluster];
-        const auto service = assignments.find(global_edge_id);
-        problem_edge.zone = service == assignments.end() ? 0 : service->second;
-        if (problem_edge.zone == 0) problem_edge.demand = 0;
-
-        if (bidirectional)
-            problem.instance.edges.push_back(problem_edge);
-        else 
-            problem.instance.arcs.push_back(problem_edge);
-
-        global_edge_by_cluster[cluster].push_back(global_edge_id);
     }
 }

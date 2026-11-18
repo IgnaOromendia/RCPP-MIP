@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 #include "ThreeClusterInstance.h"
 
 static_assert(std::is_base_of_v<RCPPSolver, BestClusterPathSolver>);
@@ -23,6 +24,17 @@ static_assert(std::is_base_of_v<RCPPSolver, ClusterRCPPSolver>);
 
 void check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+std::set<int> physical_records(const SuperGraph& graph, bool directed_only = false) {
+    std::set<int> records;
+    for (const SuperArc& arc : graph.arcs()) {
+        check(!arc.is_neutral, "A synthetic connector leaked into a cluster subproblem");
+        if (arc.edge_id < 0) continue;
+        check(!directed_only || arc.pair == -1, "Expected a directed physical record");
+        records.insert(arc.edge_id);
+    }
+    return records;
 }
 
 template<class Action>
@@ -239,7 +251,7 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
     for (const ClusterProblem& problem : problems) {
         const auto physical_count = std::count(input.record_clusters.begin(),
             input.record_clusters.end(), problem.cluster);
-        check(problem.instance.edges.empty() && problem.instance.arcs.size() == physical_count,
+        check(physical_records(*problem.super_graph, true).size() == physical_count,
               "Subproblem lost a physical record or contains synthetic records");
         ClusterRCPPSolver local(*problem.super_graph, problem.boundary,
             problem.mapping.local_to_global_node);
@@ -250,7 +262,7 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
         local_solutions.push_back(local_result.extract_solution());
         merger.add_solution(local_solutions.back());
     }
-    const Solution merged = merger.build_solution();
+    const auto [merged, circuit] = merger.build_solution();
     check(std::abs(merged.objective - 9 * repetitions) < 1e-9,
           "Merged distance must count the nine physical arcs only");
     std::map<int, long long> expected_crossings, merged_crossings;
@@ -268,7 +280,6 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
         }
     check(crossings == 3 * repetitions && merged_crossings == expected_crossings,
           "Merge changed the IDs or multiplicities of the chosen direct crossings");
-    const auto circuit = SolutionEulerCircuit(super_graph.nodes_amount(), merged).circuit();
     check(!circuit.empty(), "The merged direct crossings must form a connected circuit");
     const GraphSolution contracted = expanded.contract_solution(
         super_graph.to_graph_solution(merged));
@@ -424,7 +435,8 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
     auto problems = builder.get_subproblems();
     ClusterSolutionMerger merger(super, expanded, problems);
     for (const ClusterProblem& problem : problems) {
-        check(problem.instance.arcs.size() == 3, "Each cluster needs all three interior streets");
+        check(physical_records(*problem.super_graph, true).size() == 3,
+              "Each cluster needs all three interior streets");
         int shared_records = 0;
         for (const SuperArc& arc : problem.super_graph->arcs()) {
             if (arc.edge_id < 0) continue;
@@ -461,8 +473,8 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
               "Boundary copy subproblem must remain feasible");
         merger.add_solution(local_result.extract_solution());
     }
-    const Solution merged = merger.build_solution();
-    check(!SolutionEulerCircuit(super.nodes_amount(), merged).circuit().empty(),
+    const auto [merged, circuit] = merger.build_solution();
+    check(!circuit.empty(),
           "Boundary copy merge must form a continuous depot circuit");
     long long crossings = 0;
     for (const auto& value : merged.traversals)
@@ -662,8 +674,8 @@ void check_crossing_repair(RepairScenario scenario = RepairScenario::Feasible) {
         return;
     }
     check(!no_solution, "Local solvers must rebuild provisional connections");
-    const auto merged = merger.build_solution();
-    check(!SolutionEulerCircuit(super.nodes_amount(), merged).circuit().empty(),
+    const auto [merged, circuit] = merger.build_solution();
+    check(!circuit.empty(),
           "Repaired merge must be connected and contain only real arcs");
     map<int,long long> expected_neutral, actual_neutral;
     for (const auto& value : repair.get_solution().traversals)
@@ -747,13 +759,17 @@ void check_discarded_services() {
     auto problems = builder.get_subproblems();
     check(builder.services_reassigned(), "Reassigning a service must invalidate optimality");
     auto passthrough = boundaries;
-    passthrough.at(1).visits.front().service_edge_ids.clear();
-    passthrough.at(1).visits.front().passthrough = true;
+    auto& former_visit = passthrough.at(1).visits.front();
+    former_visit.service_edge_ids.clear();
+    former_visit.passthrough = true;
+    former_visit.passthrough_arc_ids = {connector(
+        super.super_arc_with_id(0)->to, super.super_arc_with_id(1)->from).id};
     ClusterSubProblemBuilder promoted(expanded, super, passthrough);
     const auto promoted_problems = promoted.get_subproblems();
     check(promoted.services_reassigned() &&
           promoted_problems[0].boundary.optimized_visit_count() == 1 &&
-          promoted_problems[0].boundary.visits[0].service_edge_ids.size() == 6,
+          promoted_problems[0].boundary.visits[0].service_edge_ids.size() == 6 &&
+          promoted_problems[0].boundary.visits[0].passthrough_arc_ids.empty(),
           "Services assigned to a former passthrough must trigger optimization");
     check(problems.size() == 1 && problems[0].boundary.visits[0].service_edge_ids.size() == 6,
           "Discarded zero-demand services must join the first cluster visit");
@@ -764,8 +780,8 @@ void check_discarded_services() {
     const auto result = local.solve(0);
     check(result.has_solution, "Discarded services must remain locally feasible");
     merger.add_solution(result.extract_solution());
-    const auto merged = merger.build_solution();
-    check(SolutionEulerCircuit(super.nodes_amount(), merged).circuit().size() > 0,
+    const auto [merged, circuit] = merger.build_solution();
+    check(!circuit.empty(),
           "Reassigned services must produce a connected route");
     const auto physical = expanded.contract_solution(super.to_graph_solution(merged));
     check(physical.service == std::map<int, long long>{{0,1},{1,1},{2,1},{3,1},{4,1},{5,1}},
@@ -774,6 +790,127 @@ void check_discarded_services() {
         ClusterSubProblemBuilder missing(expanded, super, {});
         missing.get_subproblems();
     }, "cluster 1");
+}
+
+void check_merge_validation() {
+    Instance input;
+    input.vehicles = 1;
+    input.nodes = 6;
+    input.deposit_nodes = {0};
+    input.arcs = {
+        {0, 1, 1, 2, 1}, {1, 2, 0, 3, 0}, {2, 0, 0, 5, 0},
+        {3, 4, 0, 1, 0}, {4, 5, 0, 1, 0}, {5, 3, 0, 1, 0},
+    };
+    input.record_clusters = {1, 1, 1, 1, 1, 1};
+    const NeutralExpandedGraph expanded(input);
+    const SuperGraph super(expanded, {}, {});
+    auto connection = [](const SuperGraph& graph, int from, int to) -> const SuperArc& {
+        for (const SuperArc* arc : graph.super_arcs_from(from))
+            if (arc->to == to) return *arc;
+        throw std::runtime_error("Missing connector in merge fixture");
+    };
+
+    const auto& departure = connection(super, super.deposit(), super.super_arc_with_id(0)->from);
+    const auto& arrival = connection(super, super.super_arc_with_id(2)->to, super.deposit());
+    check(departure.to == 0, "The merge fixture must exercise virtual node zero as an endpoint");
+    ClusterBoundary boundary;
+    boundary.visits = {{1, {ClusterPortalKind::GlobalDeposit, departure.id, 0},
+        {ClusterPortalKind::GlobalDeposit, arrival.id, 0}, {0}}};
+    auto problems = ClusterSubProblemBuilder(expanded, super, {{1, boundary}}).get_subproblems();
+    const auto& local = *problems.front().super_graph;
+
+    Solution valid;
+    valid.service.emplace_back(*local.super_arc_with_id(0), 1);
+    for (int id : {0, 1, 2}) {
+        const auto& street = *local.super_arc_with_id(id);
+        if (id != 0) valid.traversals.emplace_back(street, 1);
+        if (id != 2)
+            valid.traversals.emplace_back(connection(local, street.to,
+                local.super_arc_with_id(id + 1)->from), 1);
+    }
+    const auto& local_departure = connection(local, local.deposit(), valid.service.front().from);
+    const auto& local_arrival = connection(local, local.super_arc_with_id(2)->to, local.deposit());
+    valid.deposit_traversals = {
+        {local_departure.id, -1, local_departure.to, 1, 1},
+        {local_arrival.id, local_arrival.from, -1, 1, 1},
+    };
+    auto merge = [&](const Solution& solution) {
+        ClusterSolutionMerger merger(super, expanded, problems);
+        merger.add_solution(solution);
+        return merger.build_solution();
+    };
+
+    const auto [merged, circuit] = merge(valid);
+    const auto& first_turn = connection(super, super.super_arc_with_id(0)->to,
+        super.super_arc_with_id(1)->from);
+    const auto& second_turn = connection(super, super.super_arc_with_id(1)->to,
+        super.super_arc_with_id(2)->from);
+    check(merged.objective == 10 && merged.service.size() == 1 &&
+              merged.traversals.size() == 4 && merged.deposit_traversals.size() == 2,
+          "Fixed local solution must preserve distance and aggregate passes");
+    const std::vector<int> expected_ids = {
+        departure.id, 0, first_turn.id, 1, second_turn.id, 2, arrival.id,
+    };
+    std::vector<int> actual_ids;
+    for (const auto& step : circuit) {
+        actual_ids.push_back(step.id);
+        check(step.remaining_passes == 0 && step.kind != SolutionArcKind::Provisional,
+              "The fixed route must contain one real occurrence per arc");
+    }
+    check(actual_ids == expected_ids && circuit[1].kind == SolutionArcKind::Service,
+          "Merge must return the complete ordered depot circuit");
+
+    Solution disconnected = valid;
+    for (int id : {3, 4, 5}) {
+        const auto& street = *local.super_arc_with_id(id);
+        const auto& next = *local.super_arc_with_id(id == 5 ? 3 : id + 1);
+        disconnected.traversals.emplace_back(street, 1);
+        disconnected.traversals.emplace_back(connection(local, street.to, next.from), 1);
+    }
+    expect_invalid([&] { merge(disconnected); }, "conectad");
+
+    Solution unbalanced = valid;
+    // The extra internal path is reachable, but has no matching entry or exit.
+    for (auto& value : unbalanced.traversals) ++value.value;
+    expect_invalid([&] { merge(unbalanced); }, "continuidad");
+
+    Solution missing_service = valid;
+    missing_service.traversals.push_back(missing_service.service.front());
+    missing_service.service.clear();
+    expect_invalid([&] { merge(missing_service); }, "servicios");
+
+    Solution duplicate_service = valid;
+    ++duplicate_service.service.front().value;
+    for (auto& value : duplicate_service.traversals) ++value.value;
+    auto repeated_boundary = boundary;
+    auto visit = boundary.visits.front();
+    visit.id = 2;
+    visit.service_edge_ids.clear();
+    repeated_boundary.visits.push_back(visit);
+    auto repeated_problems = ClusterSubProblemBuilder(
+        expanded, super, {{1, repeated_boundary}}).get_subproblems();
+    for (auto connector : valid.deposit_traversals) {
+        connector.vehicle = 2;
+        duplicate_service.deposit_traversals.push_back(connector);
+    }
+    expect_invalid([&] {
+        ClusterSolutionMerger merger(super, expanded, repeated_problems);
+        merger.add_solution(duplicate_service);
+        merger.build_solution();
+    }, "servicios");
+
+    Solution duplicate_endpoint = valid;
+    duplicate_endpoint.deposit_traversals.push_back(valid.deposit_traversals.front());
+    expect_invalid([&] { merge(duplicate_endpoint); }, "duplica un extremo");
+    Solution missing_endpoint = valid;
+    missing_endpoint.deposit_traversals.pop_back();
+    expect_invalid([&] { merge(missing_endpoint); }, "extremos de la visita");
+    Solution invalid_endpoint = valid;
+    invalid_endpoint.deposit_traversals.front().vehicle = 2;
+    expect_invalid([&] { merge(invalid_endpoint); }, "frontera de visita invalida");
+    invalid_endpoint = valid;
+    invalid_endpoint.deposit_traversals.front().value = 2;
+    expect_invalid([&] { merge(invalid_endpoint); }, "frontera de visita invalida");
 }
 
 // File-based fixtures are shared with the CLI crossing regression suite.
@@ -826,9 +963,8 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
               "Known-optimum local problem did not solve to optimality");
         merger.add_solution(local_result.extract_solution());
     }
-    const auto merged = merger.build_solution();
+    const auto [merged, circuit] = merger.build_solution();
     check(neutral_vector(merged) == original_neutrals, "Merge changed the neutral vector");
-    const auto circuit = SolutionEulerCircuit(super.nodes_amount(), merged).circuit();
     check(!circuit.empty(), "Known-optimum route is empty");
     long long changes = 0;
     int previous = 0;
@@ -878,6 +1014,7 @@ int main(int argc, char** argv) {
         check_boundary_copy_pipeline(1);
         check_boundary_copy_pipeline(2);
         check_fixed_neutral_portals();
+        check_merge_validation();
         check_three_cluster_pipeline(three_cluster_cycles());
         // Two full laps repeat each directed crossing, serving each record once.
         check_three_cluster_pipeline(three_cluster_cycles(), false, 2);
@@ -990,15 +1127,19 @@ int main(int argc, char** argv) {
         for (const ClusterProblem& problem : subproblems) {
             check(problem.cluster > 0,
                   "A subproblem was created for synthetic cluster 0");
-            check(problem.instance.edges.size() + problem.instance.arcs.size() == 1,
+            check(physical_records(*problem.super_graph).size() == 1,
                   "A synthetic connector leaked into a cluster subproblem");
             check(problem.boundary.visits.size() == 1 &&
-                      problem.instance.vehicles == 1,
+                      problem.boundary.optimized_visit_count() == 1,
                   "The global circuit was not represented as cluster visits");
-            const InstanceEdge& local_record = problem.instance.edges.empty()
-                ? problem.instance.arcs.front() : problem.instance.edges.front();
-            check(local_record.zone == 1,
-                  "The service was not assigned to its global-circuit visit");
+            int orientations = 0;
+            for (const SuperArc& arc : problem.super_graph->arcs()) {
+                if (arc.edge_id < 0) continue;
+                ++orientations;
+                check(arc.zone == 1 && arc.pair >= 0,
+                      "Both directions must retain the service assignment of their visit");
+            }
+            check(orientations == 2, "Expected two orientations of one undirected record");
         }
 
         ClusterSolutionMerger solution_merger(
@@ -1014,7 +1155,7 @@ int main(int argc, char** argv) {
                   "A cluster subproblem is not feasible");
             solution_merger.add_solution(subproblem_result.extract_solution());
         }
-        const Solution merged_solution = solution_merger.build_solution();
+        const Solution merged_solution = solution_merger.build_solution().solution;
         check(std::abs(merged_solution.objective - 18.0) < 1e-9,
               "The merged cluster solution has the wrong distance");
 

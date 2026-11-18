@@ -16,21 +16,19 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
-string audited_route(const NeutralExpandedGraph& graph, const SuperGraph& super_graph,
-                     const Solution& solution, long long expected_crossings) {
-    const auto circuit = SolutionEulerCircuit(super_graph.nodes_amount(), solution).circuit();
-    ostringstream csv;
-    csv << "vehiculo,orden,nodo_origen,nodo_destino,cluster,cluster_efectivo,arista,servicio\n";
+void audit_route(const NeutralExpandedGraph& graph, const SuperGraph& super_graph,
+                 const vector<ClusterSolutionArc>& circuit, long long expected_crossings) {
     long long crossings = 0;
     int previous_cluster = 0;
     int pending_crossings = 0;
-    int order = 0;
     for (const auto& step : circuit) {
-        ++order;
         const auto& arc = *super_graph.super_arc_with_id(step.id);
         if (step.kind == SolutionArcKind::Deposit) {
             previous_cluster = 0;
@@ -49,15 +47,27 @@ string audited_route(const NeutralExpandedGraph& graph, const SuperGraph& super_
             throw invalid_argument("El circuito no conserva las transiciones entre barrios");
         pending_crossings = 0;
         previous_cluster = cluster;
-        const int from = graph.original_node_id(super_graph.original_node(arc.from));
-        const int to = graph.original_node_id(super_graph.original_node(arc.to));
-        csv << "1," << order << ',' << from + 1 << ',' << to + 1 << ','
-            << graph.physical_cluster(arc.edge_id) << ',' << cluster << ','
-            << graph.original_edge_id(arc.edge_id) + 1 << ','
-            << (step.kind == SolutionArcKind::Service) << '\n';
     }
     if (crossings != expected_crossings || pending_crossings != 0)
         throw invalid_argument("El circuito fusionado no conserva el conteo de cruces");
+}
+
+string serialize_route(const NeutralExpandedGraph& graph, const SuperGraph& super_graph,
+                       const vector<ClusterSolutionArc>& circuit) {
+    ostringstream csv;
+    csv << "vehiculo,orden,nodo_origen,nodo_destino,cluster,cluster_efectivo,arista,servicio\n";
+    for (size_t index = 0; index < circuit.size(); ++index) {
+        const auto& step = circuit[index];
+        if (step.kind == SolutionArcKind::Deposit) continue;
+        const auto& arc = *super_graph.super_arc_with_id(step.id);
+        if (arc.is_neutral || arc.edge_id < 0) continue;
+        const int from = graph.original_node_id(super_graph.original_node(arc.from));
+        const int to = graph.original_node_id(super_graph.original_node(arc.to));
+        csv << "1," << index + 1 << ',' << from + 1 << ',' << to + 1 << ','
+            << graph.physical_cluster(arc.edge_id) << ',' << graph.edge_cluster(arc.edge_id) << ','
+            << graph.original_edge_id(arc.edge_id) + 1 << ','
+            << (step.kind == SolutionArcKind::Service) << '\n';
+    }
     return csv.str();
 }
 }
@@ -162,8 +172,10 @@ int main(int argc, char** argv) {
             solution_merger.add_solution(cluster_result.extract_solution());
         }
 
-        const Solution merged_solution = solution_merger.build_solution();
-        const string route = audited_route(graph, super_graph, merged_solution, final_crossings);
+        const auto [merged_solution, circuit] = solution_merger.build_solution();
+        audit_route(graph, super_graph, circuit, final_crossings);
+        const string route = route_output_path.empty() ? string{} :
+            serialize_route(graph, super_graph, circuit);
         const GraphSolution expanded_graph_solution = super_graph.to_graph_solution(merged_solution);
         const GraphSolution contracted_solution = graph.contract_solution(expanded_graph_solution);
 

@@ -45,12 +45,13 @@ def check_unassigned_service(solver):
         if output.exists() or virtual.exists():
             raise RuntimeError('Failed repair must not export a solution')
         # Existing outputs must also survive a failed run untouched.
-        for path in (output, virtual):
+        route = directory / 'route.csv'
+        for path in (output, virtual, route):
             path.write_text('previous solution\n')
-        result = subprocess.run(command, cwd=directory, capture_output=True,
-                                text=True, timeout=30)
+        result = subprocess.run(command + ['--route-output', route], cwd=directory,
+                                capture_output=True, text=True, timeout=30)
         if result.returncode != 1 or any(path.read_text() != 'previous solution\n'
-                                         for path in (output, virtual)):
+                                         for path in (output, virtual, route)):
             raise RuntimeError('Failed repair overwrote existing outputs')
 
 
@@ -76,7 +77,13 @@ def check_shared_street(solver, sorter):
         run([solver, graph, turns, '--clusters', clusters,
              '--output', contracted, '--route-output', route, '--sorter-output', virtual],
             directory)
-        rows = list(csv.DictReader(route.read_text().splitlines()))
+        reader = csv.DictReader(route.read_text().splitlines())
+        assert reader.fieldnames == [
+            'vehiculo', 'orden', 'nodo_origen', 'nodo_destino',
+            'cluster', 'cluster_efectivo', 'arista', 'servicio',
+        ]
+        rows = list(reader)
+        assert [int(row['orden']) for row in rows] == [2, 4, 6, 8]
         assert [int(row['arista']) for row in rows] == [1, 2, 3, 4]
         assert [int(row['cluster']) for row in rows] == [1, -1, -1, 2]
         assert [int(row['servicio']) for row in rows] == [1, 1, 0, 1]
