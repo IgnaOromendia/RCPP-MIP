@@ -19,12 +19,50 @@ para obtener el resultado desado.
 
 \section{Distancia entre vecinos}
 
-Dada una secuencia de aristas, que representa el recorrido que realiza un camión sobre la zona a 
-recolectar. Podemos definir su belleza como la distancia que hay entre la primer pasada de una calle
-con su adjacente en la secuencia. Por lo tanto, si queremos un recorrido bello vamos a querer que esta 
-distnacia se lo más chica posible.
+Definimos un segmento como una arista junto a su número de pasada. Luego, dada una secuencia de 
+segmentos, es decir, un recorrido, que realiza un camión sobre la zona a recolectar. Podemos definir 
+su belleza como la distancia que hay entre la primer pasada de una calle con su adjacente en la secuencia. 
+Por lo tanto, si queremos un recorrido bello vamos a querer que esta distnacia se lo más chica posible.
 
-\vspace{3mm}
+\[
+\begin{gathered}
+    e_1\quad \textcolor{red}{e_2^1}\quad \textcolor{blue}{e_3}\quad \cdots\quad
+    \textcolor{red}{e_i^1}\quad \cdots\quad e_j\quad \cdots\quad e_{n-1}\quad e_n
+    \\[2pt]
+    \big\downarrow
+    \\[2pt]
+    e_1\quad \textcolor{red}{e_2^1}\quad \textcolor{red}{e_i^1}\quad \cdots\quad
+    e_j\quad \textcolor{blue}{e_3}\quad \cdots\quad e_{n-1}\quad e_n
+\end{gathered}
+\]
 
-Vamos a plantear un modelo que minimice esta distancia. Como función objetivo vamos a querer minimizar
-la sumatoria entre el módulo ...
+\subsection{Definiciones}
+
+Antes de plantear el modelo que minimice esta distancia tenemos que definir ciertas variables y conjuntos
+para facilitar la lectura. Sea $m_e$ la cantidad de pasadas de servicio y de recorrido por la arista $e$, es 
+decir, $m_e = X^*_e + Y^*_e$. En consecuencia, definimos $K = \sum_{e\in E} m_e$ como la longitud total de la secuencia
+de aristas que define nuestro recorrido original. Luego, definimos 3 conjutnos de tuplas. $R$ como el 
+conjunto de cada arista con su respectiva pasada, $S$ el conjutno de 2 aristas que comparten un nodo, es decir,
+posibles segmentos consecutivos; y $T$ como el conjunto de las posibles transiciones sin tener en cuenta el
+depósito.
+
+\begin{itemize}
+    \item $R = \{(e,k): e\in E \land 1\dots m_e\}$
+    \item $S = \{(e,f)\in E\times E: e=(x,v) \land f=(v,y)\}$
+    \item $T = \{(r,s):r,s\in R\land(e_r,e_s)\in S \land r\neq (d,v) \land s\neq (v,d)\}$
+\end{itemize}
+
+Por último, dado un segmento $r = (e,k) \in R$ definimos: $r' = (e, k+1)$ para $k < m_e$ como la siguiente pasada sobre $e$,
+$r^1 = (e,1)$ como la primer pasada sobre $e$ y $P = \{(e,1): e \in E\}$ como el conjunto de primeras pasdas.
+
+\subsection{Modelo}
+
+Para minimzar la distancia entre primeras pasadas en la secuencia del recorrido vamos a tener como función objetivo la suma
+del módudo de la diferencia entre la posición de cada segmento en nuestra secuencia. Si nosotros minimizamos la distancia entre 
+primeras pasadas de arsitas adyacentes podemos suponer que el recorrido resultante será más "bello".
+
+Para lograr este objetivo necesitamos saber la posición de cada segmetno en la secuencia y minimizar su modulo. Para ello,
+$X_r$ será la posición de la pasada $r$ en el recorrido para toda $r \in R$. Como el modulo es una función no lineal,
+no podemos minimizarla directamente y debemos utilizar una variable $D_{rs} = |X_r - X_s|$ como la diferencia entre 
+posiciones de los segmentos $r$ y $s$. Por otro lado, vamos a necesitar una variable auxiliar que nos de orden sobre el
+recorrido, para eso definimos la variable binaria $Z_{rs}$ que vale 1 si $s$ le sigue inmediatamente a $r$ y 0 en caso contrario.
