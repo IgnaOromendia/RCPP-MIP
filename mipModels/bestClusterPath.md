@@ -123,7 +123,10 @@ volver a elegir cuál de sus dos orientaciones utiliza.
 Las soluciones locales se traducen a IDs globales y se fusionan por ID de
 visita. Los subproblemas incluyen las copias físicas opcionales de su cluster;
 la fusión suma su costo físico y conserva las transiciones entre clusters.
-El merger valida servicio, continuidad y conexión al depósito.
+El merger valida el servicio y devuelve la solución agregada junto con un
+circuito de Euler que certifica continuidad y conexión al depósito. El CLI
+audita los cruces de ese circuito en cada ejecución exitosa y lo serializa
+cuando se solicita `--route-output`.
 
 Para la salida por registros, `NeutralExpandedGraph::contract_solution` acumula
 originales y copias sobre los IDs originales y descarta los registros sintéticos.

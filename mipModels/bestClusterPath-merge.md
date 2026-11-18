@@ -121,10 +121,10 @@ qué servicios debe conservar esa visita durante la optimización local.
 
 Si entre la entrada y la salida no aparece ningún registro físico del cluster,
 la visita sólo contiene conectores de giro. Se marca como `passthrough` y no se
-crea un vehículo local para ella. Sus IDs de arco se guardan para copiarlos
-literalmente durante la fusión. Si recibe servicios reasignados, pasa a
-optimizarse. Una conexión provisional también fuerza la optimización de la
-visita y nunca se guarda como arco passthrough.
+crea un vehículo local para ella. Los IDs de los conectores se retienen
+mientras la visita pueda ser `passthrough` y se copian durante la fusión.
+Un tramo físico, una conexión provisional o la reasignación de servicios
+activa la optimización y descarta los IDs retenidos.
 
 ## 3. Construir cada subproblema
 
@@ -143,9 +143,9 @@ Para un cluster `c`, el subproblema contiene:
 Las transiciones sintéticas de cluster `0` nunca se agregan a un subproblema.
 Permanecen bajo control de la solución global.
 
-El `Graph` local vive sólo durante la construcción: `SuperGraph` materializa
-sus datos propios y permanece disponible para la resolución y la fusión.
-La instancia local y los mapas también se conservan.
+La instancia y el `Graph` locales viven durante la construcción de cada
+subproblema. El resultado conserva el ID del cluster, su frontera, el
+`SuperGraph` con sus datos propios y los mapas necesarios para resolver y fusionar.
 
 Al construir cada `SuperGraph` local se guarda el mapeo:
 
@@ -268,11 +268,12 @@ saltando las visitas `passthrough`. Para cada visita quedan registradas dos
 elecciones:
 
 ```text
-choices[visit_id][entrada] = nodo_virtual_global
-choices[visit_id][salida]  = nodo_virtual_global
+choices[visit_id].entry = nodo_virtual_global
+choices[visit_id].exit  = nodo_virtual_global
 ```
 
-Cada extremo debe aparecer exactamente una vez.
+Cada extremo debe aparecer exactamente una vez. El valor `-1` representa un
+extremo sin asignar y el nodo virtual `0` es válido.
 
 ## 5. Reconstruir las fronteras
 
@@ -343,27 +344,15 @@ transiciones sintéticas. El número óptimo de cruces se informa por separado e
 
 ## 8. Validaciones posteriores al merge
 
-Antes de escribir el archivo se comprueban tres invariantes.
+`build_solution()` agrupa el servicio por ID de registro original. Las dos
+orientaciones de una arista no dirigida y las copias de una calle compartida
+cuentan juntas. Cada registro requerido debe quedar servido exactamente una vez.
 
-### Continuidad
-
-Para cada nodo interno se acumulan salidas con signo positivo y entradas con
-signo negativo, incluyendo servicio, recorridos y el extremo interno de los
-conectores al depósito. Todo balance debe ser cero.
-
-### Servicio
-
-Los servicios se agrupan por `edge_id`, de modo que las dos orientaciones de
-una arista no dirigida cuentan juntas. Cada registro requerido de la instancia
-global debe quedar servido exactamente una vez.
-
-### Conexión
-
-Se construye la adyacencia no dirigida de todos los arcos con multiplicidad
-positiva y se recorre desde el depósito. Todo nodo utilizado debe ser
-alcanzable.
-
-Si falla cualquiera de estas condiciones, la solución no se exporta.
+Luego construye el circuito final con `SolutionEulerCircuit`. El extractor
+consume todas las ocurrencias positivas y comprueba que el recorrido sea
+continuo y cerrado en el depósito. Esto certifica el balance y la conexión
+del soporte fusionado. Si ambas validaciones pasan, `ClusterMergeResult`
+devuelve la `Solution` agregada y su circuito ordenado.
 
 ## Ejemplo conceptual
 
@@ -419,13 +408,12 @@ no conserva un orden explícito ni el vehículo lógico que produjo cada uso. Es
 información se utiliza durante la construcción y la fusión, pero la pertenencia
 de los recorridos opcionales a `A₁`/`A₂` o `B₁`/`B₂` deja de estar
 explícita después de acumularlos. Por eso un ordenamiento posterior puede
-encontrar otro circuito de Euler compatible con las mismas multiplicidades. Si
-se necesita un recorrido secuencial, debe ordenarse posteriormente con el path
-sorter.
+encontrar otro circuito de Euler compatible con las mismas multiplicidades.
 
-La solución fusionada todavía usa el supergrafo expandido. El CLI obtiene
-además un circuito mediante `SolutionEulerCircuit` y audita las transiciones
-efectivas y el total de cruces, incluso sin `--route-output`.
+La solución fusionada y su circuito usan el supergrafo expandido. El CLI audita
+las transiciones efectivas y el total de cruces sobre el circuito devuelto por
+el merger. Con `--route-output`, prepara el CSV del mismo circuito antes de
+escribir las salidas.
 
 `NeutralExpandedGraph::contract_solution(GraphSolution)` acumula las ocurrencias
 físicas en los registros originales. La exportación para sorter usa la otra
