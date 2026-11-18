@@ -107,6 +107,44 @@ def test_partition_contracts():
                 raise RuntimeError(f"invalid generation percentage accepted: {percentage}")
 
 
+def test_optional_physical_distance():
+    # C1 is fewer records away, but C2 is closer along the physical network.
+    def geometry(subdivide):
+        coordinates = {"1": (0., -11.), "2": (0., -10.),
+                       "3": (0., 3.), "4": (0., 4.),
+                       "5": (0., 0.), "6": (0., 1.), "7": (0., 2.)}
+        optional = [("2", "5"), ("5", "6")]
+        optional += ([("6", "7"), ("7", "3")] if subdivide else [("6", "3")])
+        records = [("1", "2"), ("3", "4")] + optional
+        return CoordinateGeometry(7, coordinates, records, {}, [-1, -1] + [0] * len(optional))
+
+    for partition in (bfs_clusters, lambda graph, p: straight_divider_clusters(graph, p, {})):
+        for subdivide in (False, True):
+            result = partition(geometry(subdivide), 100)
+            check(result.assignments[:2] == [1, 2], "required owners must remain fixed")
+            check(result.assignments[3] == 2,
+                  "optional ownership must use physical distance and survive subdivision")
+
+
+def test_shared_boundary_does_not_seed_lowest_owner():
+    geometry = CoordinateGeometry(
+        6, {"1": (0., -11.), "2": (0., -10.), "3": (0., 0.),
+            "4": (0.1, 0.), "5": (0., 10.), "6": (0.1, 5.)},
+        [("1", "2"), ("4", "6"), ("6", "5"),
+         ("2", "3"), ("3", "5"), ("3", "4")],
+        {}, [-1, -1, -1, 0, 0, 0],
+    )
+    result = straight_divider_clusters(
+        geometry, 100, {n: ("avenida",) for n in (2, 3, 5)},
+    )
+    check(result.assignments[:3] == [1, 2, 2], "required interiors changed")
+    check(result.assignments[3:5] == [-1, -1] and
+          all(edge.shared_clusters == (1, 2) for edge in result.edges[3:5]),
+          "the neutral corridor must retain both memberships")
+    check(result.assignments[5] == 2,
+          "a shared boundary must not turn a nearby C2 access into C1")
+
+
 def test_required_metadata_round_trip():
     # Optional records must not inflate either the maximum or the percentage base.
     for strategy, zones, required_count, maximum in [
@@ -165,6 +203,8 @@ def test_required_metadata_round_trip():
 
 
 def main():
+    test_optional_physical_distance()
+    test_shared_boundary_does_not_seed_lowest_owner()
     test_partition_contracts()
     test_required_metadata_round_trip()
     test_street_absorption()
