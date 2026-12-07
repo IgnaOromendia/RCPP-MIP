@@ -100,3 +100,43 @@ el segemento $s$ sucede a $r$, la posición de este último es exactamente la si
         & D_{rs}\geq 0 && \forall r,s\in P \\
         & Z_{rs}\in\{0,1\} && \forall (r,s)\in T
 \end{align}
+
+\section{Minimizando cruces} 
+
+Deberíamos demostrar porque el otro modelo no resuelve el problema?
+
+Para atacar el problema de la "belleza" del reocrrido sin tener en cuenta el tiempo global,
+vamos a querer minimzar la cantidad de veces que el camión cruza de un cluster a otro. Para ello
+primero debemos definir como seran los clusters para distintas zonas y como minimizar los cambios
+entre ellos.
+
+\subsection{Generación de Clusters}
+
+El objetivo de la generación de clusters es separar una zona dada en clusters que contengan menos aristas que 
+un porcentaje dado y que esta separación sea lo más natural posible ante los ojos de un humano. Sea $L$ la cota 
+superior de la cantidad de aristas de un cluster.
+
+Gracias a que nuestro mapa lo obtenemos con \textit{OSM} sabemos que calles son avenidas y cuales son primarias.
+Estas van a ser nuestra base como aristas neutras para la generación de clusters. Como segundo paso vamos a asignar
+a un cluster a todas las aristas que no pertenezcan a una calle neutra. Una vez hecho esto tenemos el tamaño de todos
+los clusters. Si todos los clusters tienen tamaño menor a $L$ terminamos, en caso contrario, vamos a procesar el cluster $C$
+que tenga mayor tamaño (mayor cantidad de aristas). Vamos a calcular el centro geográfico de $C$ y elegir el nodo más cercano a este, 
+luego entre las calles limítrofes vamos a elegir la de mayor longitud geográfica y verficamos que exista una calle (camino de aristas)
+que mantenga el mismo nombre que empiece y termine en nodos neutros, que no atraviese otro cluster y contenga al nodo seleccionado. En
+caso de que exista, la elegimos como nueva calle neutra y volvemos al segundo paso habiendo partido en 2 a $C$. En caso de que no, vamos 
+a ir alternando entre los nodos adyacentes manteniendo latitud o longitud fijasm dependiendo donde se encuentre la calle neutra más larga,
+hasta que encontremos una calle que atraviese todo el cluster. (NOTA: Falta el caso de que no exista esta tal calle, no había pasdo en la vida real,
+deberíamos ponerlo?)
+
+\subsection{Grafo Neutro Expandido}
+
+Acá hay que describir el grafo que se genera con los clusters y la expansion que generamos para poder navegar 
+las neutras y modelar el cambio de cluster correctamente
+
+Agregar imagenes para que se entienda.
+
+\subsection{Pipeline (cambiar nombre)}
+
+Explicar que una vez construido este ultimo grafo corremos el modelo que minimiza el problema, luego partimos en subproblema, 
+resolvemos cada uno de estos y mergeamos
+
