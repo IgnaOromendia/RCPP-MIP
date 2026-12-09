@@ -35,10 +35,13 @@ public:
     ClusterSubProblemBuilder(
         const NeutralExpandedGraph& instance,
         const SuperGraph& global_super_graph,
-        const map<int, ClusterBoundary>& boundaries)
-        : _expanded_graph(instance),
-          _global_super_graph(global_super_graph),
-          _boundaries(boundaries) {}
+        const Solution& global_solution,
+        const vector<ProvisionalConnection>& connections);
+
+    ClusterSubProblemBuilder(
+        const NeutralExpandedGraph& instance,
+        const SuperGraph& global_super_graph,
+        map<int, ClusterBoundary> boundaries);
 
     vector<ClusterProblem> get_subproblems();
     bool services_reassigned() const { return _services_reassigned; }

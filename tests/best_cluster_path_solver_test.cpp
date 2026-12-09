@@ -242,7 +242,7 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
               entry.global_virtual_node == super_graph.super_arc_with_id(entry.global_arc_id)->to,
           "Direct c1 -> c3 must be one shared crossing, without a c2 visit");
 
-    ClusterSubProblemBuilder builder(expanded, super_graph, boundaries);
+    ClusterSubProblemBuilder builder(expanded, super_graph, global, unchanged.get_connections());
     auto problems = builder.get_subproblems();
     check(problems.size() == 3, "Expected three physical subproblems");
     ClusterSolutionMerger merger(
@@ -407,9 +407,8 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
     const SuperArc& arrival = connector(physical(route.back()).to, super.deposit());
     global.deposit_traversals.push_back({arrival.id, arrival.from, -1, 1, 1});
     check(global.objective == 2, "Copies must not inflate route crossings");
-    ClusterBoundaryExtractor extractor(super, expanded, global);
-    const auto boundaries = extractor.get_boundaries();
     if (shared_service_cluster != 0) {
+        const auto boundaries = ClusterBoundaryExtractor(super, expanded, global).get_boundaries();
         auto missing = boundaries;
         for (auto& [cluster, boundary] : missing)
             for (auto& visit : boundary.visits) {
@@ -431,7 +430,7 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
             invalid.get_subproblems();
         }, "mas de una visita");
     }
-    ClusterSubProblemBuilder builder(expanded, super, boundaries);
+    ClusterSubProblemBuilder builder(expanded, super, global, {});
     auto problems = builder.get_subproblems();
     ClusterSolutionMerger merger(super, expanded, problems);
     for (const ClusterProblem& problem : problems) {
@@ -652,9 +651,7 @@ void check_crossing_repair(RepairScenario scenario = RepairScenario::Feasible) {
             check(arc->to != link.to, "Fixture must require a provisional path, not a direct turn");
     }
     for (const auto& [node, value] : balance) check(value == 0, "Exchange changed node balance");
-    ClusterBoundaryExtractor extractor(super, expanded, repair.get_solution(), repair.get_connections());
-    const auto boundaries = extractor.get_boundaries();
-    ClusterSubProblemBuilder builder(expanded, super, boundaries);
+    ClusterSubProblemBuilder builder(expanded, super, repair.get_solution(), repair.get_connections());
     auto problems = builder.get_subproblems();
     if (service_free)
         check(problems.at(1).boundary.visits.front().service_edge_ids.empty() &&
@@ -753,12 +750,10 @@ void check_discarded_services() {
     for (const auto& value : repaired.get_solution().traversals)
         if (value.from >= 6 && value.to >= 6)
             check(value.value == 0, "Discard must remove turns and all multiplicities");
-    ClusterBoundaryExtractor extractor(super, expanded, repaired.get_solution());
-    auto boundaries = extractor.get_boundaries();
-    ClusterSubProblemBuilder builder(expanded, super, boundaries);
+    ClusterSubProblemBuilder builder(expanded, super, repaired.get_solution(), repaired.get_connections());
     auto problems = builder.get_subproblems();
     check(builder.services_reassigned(), "Reassigning a service must invalidate optimality");
-    auto passthrough = boundaries;
+    auto passthrough = ClusterBoundaryExtractor(super, expanded, repaired.get_solution()).get_boundaries();
     auto& former_visit = passthrough.at(1).visits.front();
     former_visit.service_edge_ids.clear();
     former_visit.passthrough = true;
@@ -944,9 +939,7 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
           "Known-optimum fixture unexpectedly required crossing repair");
     check(neutral_vector(repaired.get_solution()) == original_neutrals,
           "Repair changed the neutral vector");
-    const auto boundaries = ClusterBoundaryExtractor(super, expanded,
-        repaired.get_solution()).get_boundaries();
-    ClusterSubProblemBuilder builder(expanded, super, boundaries);
+    ClusterSubProblemBuilder builder(expanded, super, repaired.get_solution(), repaired.get_connections());
     auto problems = builder.get_subproblems();
     check(!builder.services_reassigned(), "Known-optimum service was disconnected");
     ClusterSolutionMerger merger(super, expanded, problems);
@@ -991,6 +984,95 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
     check(physical.service == required, "Merge lost or duplicated a required service");
 }
 
+void check_objective_degradation() {
+    class CrossingGraph : public Graph {
+    public:
+        using Graph::Graph;
+        const std::set<int> neutral_edges{1, 3};
+        bool is_neutral_edge(int id) const override { return neutral_edges.count(id) != 0; }
+    };
+
+    // All three routes serve 0 -> 1. Their optional tails have
+    // (distance including synthetic costs, crossings) of (10, 2), (20, 1), (21, 0).
+    Instance input;
+    input.vehicles = 1;
+    input.nodes = 8;
+    input.deposit_nodes = {0, 7};
+    input.arcs = {
+        {0, 1, 1, 90, 1},
+        {1, 2, 0, 1, 0}, {2, 3, 0, 3, 0}, {3, 4, 0, 1, 0}, {4, 7, 0, 5, 0},
+        {2, 5, 0, 7, 0}, {5, 7, 0, 12, 0},
+        {1, 6, 0, 9, 0}, {6, 7, 0, 12, 0},
+    };
+    const CrossingGraph graph(input);
+    const SuperGraph super(graph, {}, {});
+
+    const auto expect_route = [&](const SolveResult& result, double objective,
+                                  double distance, long long crossings) {
+        check(result.status == IloAlgorithm::Optimal && result.get_obj_value() == objective,
+              "Unexpected optimal objective with degradation bound");
+        const auto solution = result.extract_solution();
+        double actual_distance = 0;
+        long long actual_crossings = 0;
+        for (const auto& value : solution.service)
+            actual_distance += super.super_arc_with_id(value.id)->cost * value.value;
+        for (const auto& value : solution.traversals) {
+            const auto& arc = *super.super_arc_with_id(value.id);
+            actual_distance += arc.cost * value.value;
+            if (arc.is_neutral) actual_crossings += value.value;
+        }
+        check(actual_distance == distance && actual_crossings == crossings,
+              "Unexpected distance or crossing count with degradation bound");
+    };
+
+    RCPPSolver distance_solver(super, input.vehicles);
+    distance_solver.generate_MIP();
+    const auto shortest = distance_solver.solve();
+    expect_route(shortest, 100, 100, 2);
+    distance_solver.set_max_crossings(-1);
+    check(!distance_solver.is_feasible(), "Crossing bound must invalidate the internal result");
+    check(distance_solver.solve().status == IloAlgorithm::Infeasible,
+          "Negative crossing bound must be infeasible");
+    distance_solver.set_max_crossings(1);
+    expect_route(distance_solver.solve(), 110, 110, 1);
+    distance_solver.set_max_crossings(2);
+    expect_route(distance_solver.solve(), 100, 100, 2);
+    expect_route(shortest, 100, 100, 2);
+
+    BestClusterPathSolver crossing_solver(super, graph.neutral_edges);
+    crossing_solver.generate_MIP();
+    expect_route(crossing_solver.solve(), 0, 111, 0);
+    crossing_solver.set_max_distance(109.5);
+    check(!crossing_solver.is_feasible(), "Distance bound must invalidate the internal result");
+    expect_route(crossing_solver.solve(), 2, 100, 2);
+    crossing_solver.set_max_distance(110);
+    const auto bounded = crossing_solver.solve();
+    expect_route(bounded, 1, 110, 1);
+    crossing_solver.set_max_distance(111);
+    expect_route(crossing_solver.solve(), 0, 111, 0);
+    expect_route(bounded, 1, 110, 1);
+
+    const Graph ordinary_graph(input);
+    const SuperGraph ordinary_super(ordinary_graph, {}, {});
+    RCPPSolver without_crossings(ordinary_super, input.vehicles);
+    without_crossings.generate_MIP();
+    without_crossings.set_max_crossings(0);
+    check(without_crossings.solve().get_obj_value() == 100,
+          "Zero crossing bound must leave a graph without crossings feasible");
+    without_crossings.set_max_crossings(-1);
+    check(without_crossings.solve().status == IloAlgorithm::Infeasible,
+          "Negative crossing bound must be infeasible even without crossing variables");
+
+    input.vehicles = 2;
+    input.arcs.front().zone = 2;
+    const CrossingGraph second_vehicle_graph(input);
+    const SuperGraph second_vehicle_super(second_vehicle_graph, {}, {});
+    RCPPSolver fleet(second_vehicle_super, input.vehicles);
+    fleet.generate_MIP();
+    fleet.set_max_crossings(1);
+    check(fleet.solve().get_obj_value() == 110, "Crossing bound must include vehicle 2");
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc == 7 && std::string(argv[1]) == "--check-crossings") {
@@ -1004,6 +1086,7 @@ int main(int argc, char** argv) {
         }
         check(argc == 1, "Usage: best_cluster_path_solver_test [--check-cross-cluster-turns | "
                         "--check-crossings graph turns clusters neutral expected]");
+        check_objective_degradation();
         check_discarded_services();
         check_unrepairable_crossings();
         check_crossing_repair();
@@ -1114,12 +1197,8 @@ int main(int argc, char** argv) {
         // Los registros sinteticos (cluster 0) conectan subproblemas, pero no
         // deben asignarse como aristas internas de ninguno de ellos.
         const Solution global_solution = result.extract_solution();
-        ClusterBoundaryExtractor boundary_extractor(
-            super_graph, instance, global_solution);
-        std::map<int, ClusterBoundary> boundaries =
-            boundary_extractor.get_boundaries();
         ClusterSubProblemBuilder subproblem_builder(
-            instance, super_graph, boundaries);
+            instance, super_graph, global_solution, {});
         std::vector<ClusterProblem> subproblems =
             subproblem_builder.get_subproblems();
         check(subproblems.size() == 2,

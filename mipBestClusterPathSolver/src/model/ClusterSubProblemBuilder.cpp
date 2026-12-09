@@ -11,6 +11,24 @@
 // orientaciones generadas para una arista no dirigida.
 using PhysicalArcKey = tuple<int, int, int>;
 
+ClusterSubProblemBuilder::ClusterSubProblemBuilder(
+        const NeutralExpandedGraph& instance,
+        const SuperGraph& global_super_graph,
+        const Solution& global_solution,
+        const vector<ProvisionalConnection>& connections)
+    : ClusterSubProblemBuilder(instance, global_super_graph,
+          ClusterBoundaryExtractor(global_super_graph, instance, global_solution, connections)
+              .get_boundaries()) {}
+
+// testing
+ClusterSubProblemBuilder::ClusterSubProblemBuilder(
+        const NeutralExpandedGraph& instance,
+        const SuperGraph& global_super_graph,
+        map<int, ClusterBoundary> boundaries)
+    : _expanded_graph(instance),
+      _global_super_graph(global_super_graph),
+      _boundaries(std::move(boundaries)) {}
+
 vector<ClusterProblem> ClusterSubProblemBuilder::get_subproblems() {
     // Los subproblemas se crean a partir de las fronteras efectivamente usadas
     // por la solucion global. Cada frontera corresponde a un cluster que debe
