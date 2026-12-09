@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Exercise the multiobjective CLI's contracted solution and route exports."""
+
+import argparse
+import csv
+from pathlib import Path
+import subprocess
+import tempfile
+
+from best_cluster_crossings_test import Fixture, validate_route
+
+
+def check_exports(solver, directory):
+    fixture = Fixture('two_clusters', 2, deposits=(2,))
+    fixture.cycle([1, 2, 3], 1)
+    fixture.cycle([1, 4, 5], 2)
+    graph, turns, clusters, neutral = fixture.write(directory)
+    command = [solver, graph, turns, '--clusters', clusters, '--neutral-nodes', neutral]
+
+    def run(*args):
+        return subprocess.run([*command, *args], cwd=directory, capture_output=True,
+                              text=True, timeout=60)
+
+    output = directory / 'data/5/min_biobjective_path_5.dat'
+    route = directory / 'routes/route.csv'
+    for order in ('0', '1'):
+        args = []
+        if order == '1':
+            output = directory / 'results/custom.dat'
+            args = ['--output', output]
+        result = run('--order', order, '--route-output', route, *args)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        with route.open(newline='') as stream:
+            crossings, physical_distance = validate_route(fixture, list(csv.DictReader(stream)))
+        assert (crossings, physical_distance) == (2, 6)
+        # Each synthetic transition costs the sum of the two cluster costs.
+        distance = physical_distance + crossings * 6
+        dat = output.read_text().splitlines()
+        assert float(dat[0].split()[1]) == distance
+        assert [line for line in dat if line.startswith(('X_', 'Y_'))] == [
+            f'X_{edge} = 1' for edge in range(1, 7)
+        ]
+        report = next(line for line in result.stdout.splitlines()
+                      if line.startswith('MULTI_OBJECTIVE_PATH_RESULT '))
+        values = dict(item.split('=') for item in report.split()[1:])
+        assert float(values['distance']) == distance and int(values['crossings']) == crossings
+
+    previous = output.read_bytes()
+    assert run('--order', '0', '--output', output, '--route-output', output).returncode == 1
+    assert run('--order', '0', '--output', output, '--route-output', route.parent).returncode == 1
+    assert output.read_bytes() == previous
+
+    nested_output = directory / 'nested.dat'
+    assert run('--order', '0', '--output', nested_output,
+               '--route-output', nested_output / 'route.csv').returncode == 1
+    assert not nested_output.exists()
+
+    brief = run('--order', '0', '--output', directory / 'without-route.dat')
+    assert brief.returncode == 0, (brief.stdout, brief.stderr)
+    assert (directory / 'without-route.dat').read_bytes() == previous
+
+    graph.write_text(graph.read_text().replace(' 1 1 1\n', ' 1 1 10001\n', 1))
+    no_solution = run('--order', '0', '--output', output)
+    assert no_solution.returncode != 0, (no_solution.stdout, no_solution.stderr)
+    assert output.read_bytes() == previous
+
+
+def check_shared_street(solver, directory):
+    graph, turns = directory / 'graph.dat', directory / 'turns.dat'
+    clusters = directory / 'clusters.dat'
+    output, route = directory / 'solution.dat', directory / 'route.csv'
+    graph.write_text('1 4 1 0 4\n1\n'
+                     '1 2 1 2 1\n2 3 1 3 1\n3 4 0 5 0\n4 1 1 7 1\n')
+    turns.write_text('0 0\n')
+    clusters.write_text('# porcentaje_objetivo 100\n'
+                        '# frontera 2 1 2\n# frontera 3 1 2\n'
+                        'arista cluster origen destino vehiculo servicio recorridos pasadas\n'
+                        '1 1 1 2 0 0 0 0\n2 -1 2 3 0 0 0 0\n'
+                        '3 -1 3 4 0 0 0 0\n4 2 4 1 0 0 0 0\n')
+    result = subprocess.run([solver, graph, turns, '--clusters', clusters, '--order', '1',
+                             '--output', output, '--route-output', route], cwd=directory,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    with route.open(newline='') as stream:
+        rows = list(csv.DictReader(stream))
+    assert [int(row['arista']) for row in rows] == [1, 2, 3, 4]
+    assert [int(row['cluster']) for row in rows] == [1, -1, -1, 2]
+    assert [int(row['servicio']) for row in rows] == [1, 1, 0, 1]
+    effective = [int(row['cluster_efectivo']) for row in rows]
+    assert set(effective) == {1, 2}
+    assert sum(a != b for a, b in zip(effective, effective[1:])) == 1
+    dat = output.read_text().splitlines()
+    assert dat[0] == 'OBJ: 26'  # 17 physical + 9 for the neutral transition.
+    assert [line for line in dat if line.startswith(('X_', 'Y_'))] == [
+        'X_1 = 1', 'X_2 = 1', 'X_4 = 1', 'Y_3 = 1'
+    ]
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--solver', required=True, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='multi-objective-export-') as workdir:
+        check_exports(args.solver.resolve(), Path(workdir))
+    with tempfile.TemporaryDirectory(prefix='multi-objective-shared-street-') as workdir:
+        check_shared_street(args.solver.resolve(), Path(workdir))
+    print('PASS multiobjective exports')

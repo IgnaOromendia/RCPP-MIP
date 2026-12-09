@@ -277,11 +277,19 @@ def main():
               "Best-cluster-path CLI exported the wrong objective")
         check("BEST_CLUSTER_PATH_RESULT " in result.stdout,
               "Best-cluster-path CLI omitted its machine-readable result")
+        check("global_gap=0." in result.stdout,
+              "Best-cluster-path CLI did not report its zero gap")
         cluster_lines = [line for line in result.stdout.splitlines()
                          if line.startswith("Cluster ")]
         check(cluster_lines and all(" tiempo_ms=" in line
                                     for line in cluster_lines),
               "Best-cluster-path CLI omitted per-cluster solve times")
+
+        failed = run([best_cluster_solver, graph, turns, "--clusters", clusters,
+                      "--neutral-nodes", neutral, "--route-output", directory], directory, 1)
+        check(" has_solution=false optimal=false objective=1 crossings=1 distance=NA global_gap=0."
+              in failed.stdout,
+              "A failed export must retain the global metrics and omit the final distance")
     print("PASS CLI: best cluster path")
 
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
