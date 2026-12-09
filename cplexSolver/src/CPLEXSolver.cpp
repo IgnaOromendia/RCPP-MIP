@@ -1,4 +1,5 @@
 #include <CPLEXSolver.h>
+#include <iostream>
 #include <stdexcept>
 
 CPLEXSolver::CPLEXSolver(): _environment(), _env(_environment.get()), _model(_env), _solver(_env) {
@@ -32,7 +33,15 @@ CPLEXSolveResult CPLEXSolver::solve(double gapTolerance) {
     result.has_solution = found_solution &&
         (result.status == IloAlgorithm::Feasible ||
          result.status == IloAlgorithm::Optimal);
-    if (result.has_solution) result.relative_gap = _solver.getMIPRelativeGap();
+    if (result.has_solution) {
+        result.relative_gap = _solver.getMIPRelativeGap();
+    } else {
+        const auto cplex_status = _solver.getCplexStatus();
+        if (cplex_status == IloCplex::AbortTimeLim || cplex_status == IloCplex::AbortDetTimeLim) {
+            std::cerr << "Error de CPLEX: se alcanzo el limite de tiempo sin encontrar "
+                         "una solucion factible (" << cplex_status << ").\n";
+        }
+    }
     return result;
 }
 

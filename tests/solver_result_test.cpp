@@ -127,6 +127,7 @@ int main(int argc, char** argv) {
         const fs::path fixtures = fs::absolute(argv[1]);
         const std::string scenario = argv[2];
         const bool infeasible = scenario == "infeasible";
+        const bool timed_out = scenario == "timed_out";
         const auto instance = test_instance(fixtures / (infeasible ? "infeasible.dat" : "feasible.dat"));
         const auto super_graph = test_super_graph(instance);
         check_no_solution(SolveResult{});
@@ -139,8 +140,9 @@ int main(int argc, char** argv) {
 
         if (scenario == "limited") RCPPSolverTestAccess::stop_after_first_solution(solver);
         if (scenario == "aborted") RCPPSolverTestAccess::abort_before_solve(solver);
+        if (timed_out) solver.set_time_limit(0);
         const SolveResult result = solver.solve(0);
-        if (infeasible || scenario == "aborted") {
+        if (infeasible || scenario == "aborted" || timed_out) {
             check_no_solution(result);
             check(!result.has_solution, "Solve reported a nonexistent solution");
             check(result.status == (infeasible ? IloAlgorithm::Infeasible : IloAlgorithm::Unknown),
