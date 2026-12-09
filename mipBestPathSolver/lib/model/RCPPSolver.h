@@ -23,6 +23,7 @@ class RCPPSolver : public CPLEXSolver {
 		RCPPSolver& operator=(RCPPSolver&&) = delete;
 
 		SolveResult solve(double gapTolerance = 0);
+		void set_max_crossings(long long max_crossings);
 		SolveResult solve_neighborhood(const Solution& incumbent, const edgeKeySet& free_edges, double gapTolerance);
 
 		// Testing
@@ -34,9 +35,8 @@ class RCPPSolver : public CPLEXSolver {
 
 		Solution capture_solution() const;
 		SolveResult _solve_result;
+		IloRange _max_crossings;
 
-		// Variables
-		void invalidate_result() override;
 		// Auxiliars
 		void set_arc_variable(VariableMatrix& V, const SuperArc& arc, string var_name, int truck);
 		void set_variable_depo_in(VariableMatrix& V, const SuperArc& arc, string var_name, int truck);
@@ -54,6 +54,9 @@ class RCPPSolver : public CPLEXSolver {
 		void generate_variables() override;
 		void generate_constraints() override;
 		void set_objective() override;
+		void invalidate_result() override;
+		IloExpr distance_expression();
+		IloExpr crossing_expression(const vector<int>& arc_ids);
 		virtual IloNum deposit_traversal_upper_bound() const;
 
 		VariableMatrix _X;

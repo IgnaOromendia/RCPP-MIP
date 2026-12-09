@@ -12,10 +12,21 @@ BestClusterPathSolver::BestClusterPathSolver(const SuperGraph& super_graph, cons
 }
 
 
+void BestClusterPathSolver::set_max_distance(double max_distance) {
+    if (_max_distance.getImpl()) {
+        _max_distance.setUB(max_distance);
+    } else {
+        IloExpr distance = distance_expression();
+        IloRange range(_env, -IloInfinity, distance, max_distance, "max_distance");
+        distance.end();
+        _model.add(range);
+        _max_distance = range;
+    }
+    invalidate_result();
+}
+
 void BestClusterPathSolver::set_objective() {
-    IloExpr objective = create_expression();
-    for (const int arc_id : _neutral_arc_ids)
-        objective += _Y[arc_id][1];
+    IloExpr objective = crossing_expression(_neutral_arc_ids);
     add_minimization_objective(objective);
     objective.end();
 }

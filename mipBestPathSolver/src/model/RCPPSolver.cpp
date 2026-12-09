@@ -112,20 +112,50 @@ IloNum RCPPSolver::deposit_traversal_upper_bound() const {
     return 1;
 }
 
-void RCPPSolver::set_objective() {
-	IloExpr obj = create_expression();
+IloExpr RCPPSolver::distance_expression() {
+	IloExpr distance = create_expression();
 
 	for(int p = 1; p < _trucks; p++) {
 		for (const SuperArc& arc: _super_graph.arcs()) {
 			if (arc.edge_id == -2) continue;
-			obj += arc.cost * _Y[arc.id][p];
-			if (arc.requested and (arc.zone == p or arc.zone == -1)) 
-				obj += arc.cost * _X[arc.id][p];
+			distance += arc.cost * _Y[arc.id][p];
+			if (arc.requested and (arc.zone == p or arc.zone == -1))
+				distance += arc.cost * _X[arc.id][p];
 		}
 	}
+	return distance;
+}
 
+IloExpr RCPPSolver::crossing_expression(const vector<int>& arc_ids) {
+	IloExpr crossings = create_expression();
+	for (int arc_id : arc_ids) {
+		for (int p = 1; p < _trucks; ++p)
+			crossings += _Y[arc_id][p];
+	}
+	return crossings;
+}
+
+void RCPPSolver::set_objective() {
+	IloExpr obj = distance_expression();
 	add_minimization_objective(obj);
 	obj.end();
+}
+
+void RCPPSolver::set_max_crossings(long long max_crossings) {
+	if (_max_crossings.getImpl()) {
+		_max_crossings.setUB(max_crossings);
+	} else {
+		vector<int> arc_ids;
+		for (const SuperArc& arc : _super_graph.arcs()) {
+			if (arc.is_neutral) arc_ids.push_back(arc.id);
+		}
+		IloExpr crossings = crossing_expression(arc_ids);
+		IloRange range(_env, -IloInfinity, crossings, max_crossings, "max_crossings");
+		crossings.end();
+		_model.add(range);
+		_max_crossings = range;
+	}
+	invalidate_result();
 }
 
 // Solve and capture the RCPP-specific solution.
