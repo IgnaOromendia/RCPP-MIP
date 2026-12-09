@@ -1,7 +1,7 @@
+#include <io/BestClusterPathInstanceReader.h>
 #include <io/SolutionWriter.h>
 #include <graph/Graph.h>
 #include <graph/SuperGraph.h>
-#include <model/Instance.h>
 #include <graph/NeutralExpandedGraph.h>
 #include <model/BestClusterPathSolver.h>
 #include <model/SubtourBreaker.h>
@@ -82,28 +82,9 @@ int main(int argc, char** argv) {
     long long final_crossings = 0;
 
     try {
-        if (argc < 5 || (argc - 3) % 2 != 0) {
-            cerr << "Uso: bestClusterPathExec <input.dat> <curvas.dat> --clusters <graph-clusters.dat> [--neutral-nodes <neutral-nodes.dat>] [--output <salida.dat>] [--sorter-output <salida-supergrafo.dat>] [--route-output <segmentos.csv>]\n";
-            return 1;
-        }
-
-        string clusters_path, neutral_path, output_path, sorter_output_path, route_output_path;
-        for (int arg = 3; arg < argc; arg += 2) {
-            string option = argv[arg];
-            string* destination = nullptr;
-            if (option == "--clusters") destination = &clusters_path;
-            else if (option == "--neutral-nodes") destination = &neutral_path;
-            else if (option == "--output") destination = &output_path;
-            else if (option == "--sorter-output") destination = &sorter_output_path;
-            else if (option == "--route-output") destination = &route_output_path;
-            else throw invalid_argument("Opcion desconocida: " + option);
-            if (!destination->empty()) throw invalid_argument("Opcion duplicada: " + option);
-            *destination = argv[arg + 1];
-            if (destination->empty()) throw invalid_argument("Falta valor para " + option);
-        }
-        if (clusters_path.empty()) throw invalid_argument("Falta --clusters");
-
-        const Instance instance(argv[1], argv[2], clusters_path, neutral_path);
+        const auto input = BestClusterPathInstanceReader::read(argc, argv, cerr);
+        if (!input) return 1;
+        const auto& [instance, output_path, sorter_output_path, route_output_path] = *input;
         const NeutralExpandedGraph graph(instance);
         const SuperGraph super_graph(graph, graph.get_turns(), graph.get_illegal_turns(), graph.get_illegal_ext_turns());
 

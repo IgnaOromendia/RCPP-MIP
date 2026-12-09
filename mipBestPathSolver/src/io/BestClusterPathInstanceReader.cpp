@@ -4,6 +4,37 @@
 #include <fstream>
 #include <stdexcept>
 
+std::optional<BestClusterPathInput> BestClusterPathInstanceReader::read(
+        int argc, const char* const* argv, std::ostream& errors) {
+    if (argc < 5 || (argc - 3) % 2 != 0) {
+        errors << "Uso: bestClusterPathExec <input.dat> <curvas.dat> --clusters <graph-clusters.dat>"
+                  " [--neutral-nodes <neutral-nodes.dat>] [--output <salida.dat>]"
+                  " [--sorter-output <salida-supergrafo.dat>] [--route-output <segmentos.csv>]\n";
+        return std::nullopt;
+    }
+
+    BestClusterPathInput input;
+    std::string clusters_path, neutral_path;
+    for (int arg = 3; arg < argc; arg += 2) {
+        const std::string option = argv[arg];
+        std::string* path;
+        if (option == "--clusters") path = &clusters_path;
+        else if (option == "--neutral-nodes") path = &neutral_path;
+        else if (option == "--output") path = &input.output_path;
+        else if (option == "--sorter-output") path = &input.sorter_output_path;
+        else if (option == "--route-output") path = &input.route_output_path;
+        else throw std::invalid_argument("Opcion desconocida: " + option);
+
+        if (!path->empty()) throw std::invalid_argument("Opcion duplicada: " + option);
+        *path = argv[arg + 1];
+        if (path->empty()) throw std::invalid_argument("Falta valor para " + option);
+    }
+    if (clusters_path.empty()) throw std::invalid_argument("Falta --clusters");
+
+    input.instance = read_files(argv[1], argv[2], clusters_path, neutral_path);
+    return input;
+}
+
 Instance BestClusterPathInstanceReader::read(std::istream& graph, std::istream& turns,
         std::istream& clusters, std::istream* neutral_nodes) {
     Instance result = InstanceReader::read(graph, turns);
