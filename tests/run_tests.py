@@ -147,9 +147,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
         run([build / 'cluster_cli_options_test'], directory, 0)
     print('PASS cluster_cli_options_test')
-    for scenario in ("optimal", "infeasible", "limited", "aborted"):
+    for scenario in ("optimal", "infeasible", "limited", "aborted", "timed_out"):
         with tempfile.TemporaryDirectory(prefix="rcpp-test-") as directory:
-            run([build / 'solver_result_test', FIXTURES, scenario], directory, 0)
+            result = run([build / 'solver_result_test', FIXTURES, scenario], directory, 0)
+            if scenario == "timed_out":
+                check("limite de tiempo" in result.stderr, result.stderr or "Missing CPLEX timeout message")
             print(f"PASS API: {scenario}")
 
     for scenario in ("unbuilt", "repeated", "independent", "constructor_error", "use_error"):

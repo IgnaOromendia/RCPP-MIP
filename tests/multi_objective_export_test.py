@@ -60,9 +60,12 @@ def check_exports(solver, directory):
     assert (directory / 'without-route.dat').read_bytes() == previous
 
     graph.write_text(graph.read_text().replace(' 1 1 1\n', ' 1 1 10001\n', 1))
-    no_solution = run('--order', '0', '--output', output)
-    assert no_solution.returncode != 0, (no_solution.stdout, no_solution.stderr)
-    assert output.read_bytes() == previous
+    for order, objective in (('0', 'cruces'), ('1', 'distancia')):
+        no_solution = run('--order', order, '--output', output)
+        assert no_solution.returncode == 2, (no_solution.stdout, no_solution.stderr)
+        assert f'etapa 1 ({objective})' in no_solution.stderr, no_solution.stderr
+        assert 'Infeasible' in no_solution.stderr, no_solution.stderr
+        assert output.read_bytes() == previous
 
 
 def check_shared_street(solver, directory):
