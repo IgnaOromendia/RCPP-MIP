@@ -41,7 +41,7 @@ if [[ ! -f "$graph" || ! -f "$turns" || ! -f "$source_coordinates" || ! -f "$nod
 fi
 
 nodes=$(awk 'NR == 1 { print $2; exit }' "$graph")
-output_directory="data/${map_name}/multiobjective/${cluster_strategy}"
+output_directory="data/${map_name}/multiobjective_${order}/${cluster_strategy}"
 clusters="${output_directory}/graph_clusters_${nodes}.dat"
 neutral_nodes="${output_directory}/graph_${nodes}.cluster-neutral-nodes.dat"
 coordinates="${output_directory}/graph_${nodes}.coords.csv"

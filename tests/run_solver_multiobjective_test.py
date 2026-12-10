@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_generates_html():
+def check_generates_html(order):
     with tempfile.TemporaryDirectory() as temporary_directory:
         directory = Path(temporary_directory)
         files = {
@@ -28,6 +28,7 @@ def test_generates_html():
             'bin/make': '#!/bin/bash\nexit 0\n',
             'build/MultiObjectivePathExec': (
                 '#!/bin/bash\n'
+                'touch "${@: -3:1}"\n'
                 'printf "vehiculo,orden,nodo_origen,nodo_destino,cluster,cluster_efectivo\\n'
                 '1,1,1,2,-1,3\\n" > "${@: -1}"\n'
             ),
@@ -43,12 +44,13 @@ def test_generates_html():
                            PATH=f"{directory / 'bin'}:{os.environ['PATH']}")
 
         result = subprocess.run(
-            ['bash', ROOT / 'run_solver_multiobjective.sh', 'sample', '20', '1'],
+            ['bash', ROOT / 'run_solver_multiobjective.sh', 'sample', '20', order],
             cwd=directory, env=environment, capture_output=True, text=True, timeout=15,
         )
         assert result.returncode == 0, result.stdout + result.stderr
-        output = directory / 'data/sample/multiobjective/bfs'
-        animation = output / 'route_2_order_1.html'
+        output = directory / 'data/sample' / f'multiobjective_{order}' / 'bfs'
+        assert (output / f'min_biobjective_path_2_order_{order}.dat').is_file()
+        animation = output / f'route_2_order_{order}.html'
         assert animation.is_file(), result.stdout
         assert not list(output.glob('*.gif'))
         html = animation.read_text(encoding='utf-8')
@@ -57,6 +59,11 @@ def test_generates_html():
         assert (segment['source'], segment['target']) == (1, 2)
         assert (segment['cluster'], segment['effectiveCluster']) == (-1, 3)
         assert payload['neutralNodes'] == [2]
+
+
+def test_generates_html():
+    for order in ('0', '1'):
+        check_generates_html(order)
 
 
 if __name__ == '__main__':
