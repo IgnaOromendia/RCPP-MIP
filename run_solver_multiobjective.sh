@@ -47,7 +47,7 @@ neutral_nodes="${output_directory}/graph_${nodes}.cluster-neutral-nodes.dat"
 coordinates="${output_directory}/graph_${nodes}.coords.csv"
 solution="${output_directory}/min_biobjective_path_${nodes}_order_${order}.dat"
 segments="${output_directory}/route_segments_${nodes}_order_${order}.csv"
-video="${output_directory}/route_${nodes}_order_${order}.gif"
+animation="${output_directory}/route_${nodes}_order_${order}.html"
 
 mkdir -p "$output_directory"
 awk '
@@ -76,6 +76,6 @@ make -s -C mipPathSort-MultiObjective
     --clusters "$clusters" --neutral-nodes "$neutral_nodes" --order "$order" \
     --max-degradation-percent "$degradation_percent" \
     --output "$solution" --route-output "$segments"
-python3 tools/generate_route_video.py \
-    --segments "$segments" --coords "$coordinates" --output "$video" \
-    --neutral-nodes "$neutral_nodes" --cluster
+python3 tools/generate_route_html.py "$nodes" \
+    --segments "$segments" --coords "$coordinates" --output "$animation" \
+    --neutral-nodes "$neutral_nodes" --title "Recorrido multiobjetivo · ${map_name} · orden ${order}"
