@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# -lt 3 || ( "$3" != 0 && "$3" != 1 ) ]]; then
-    echo "Uso: $0 <mapa> <porcentaje_aristas> <orden: 0|1> [opciones del generador]" >&2
+    echo "Uso: $0 <mapa> <porcentaje_aristas> <orden: 0|1> [porcentaje_degradacion (default: 10)] [opciones del generador]" >&2
     exit 1
 fi
 
@@ -11,6 +11,12 @@ map_name="$1"
 percentage="$2"
 order="$3"
 shift 3
+
+degradation_percent=10
+if [[ $# -gt 0 && "$1" != --* && "$1" != -h ]]; then
+    degradation_percent="$1"
+    shift
+fi
 
 cluster_strategy="${RCPP_CLUSTER_STRATEGY:-streets}"
 if [[ "$cluster_strategy" != streets && "$cluster_strategy" != bfs ]]; then
@@ -68,6 +74,7 @@ python3 clusterGeneration/generate_clusters.py --graph-only \
 make -s -C mipPathSort-MultiObjective
 ./build/MultiObjectivePathExec "$graph" "$turns" \
     --clusters "$clusters" --neutral-nodes "$neutral_nodes" --order "$order" \
+    --max-degradation-percent "$degradation_percent" \
     --output "$solution" --route-output "$segments"
 python3 tools/generate_route_video.py \
     --segments "$segments" --coords "$coordinates" --output "$video" \
