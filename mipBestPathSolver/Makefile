@@ -41,6 +41,8 @@ CONSTRAINT_OBJ = $(OBJDIR)/tests/constraint_setter_test.o
 CONSTRAINT_BIN = $(OBJDIR)/constraint_setter_test
 SOLVER_OPTIONS_OBJ = $(OBJDIR)/tests/solver_options_test.o
 SOLVER_OPTIONS_BIN = $(OBJDIR)/solver_options_test
+SOLVER_WARM_START_OBJ = $(OBJDIR)/tests/solver_warm_start_test.o
+SOLVER_WARM_START_BIN = $(OBJDIR)/solver_warm_start_test
 
 STRUCTURE_TESTS = neutral_expanded_graph_test graph_test super_graph_test instance_reader_test \
                   solution_writer_test cli_options_test fix_and_optimize_test
@@ -48,7 +50,7 @@ STRUCTURE_BINS = $(addprefix $(OBJDIR)/,$(STRUCTURE_TESTS))
 STRUCTURE_OBJ = $(addprefix $(OBJDIR)/tests/,$(addsuffix .o,$(STRUCTURE_TESTS)))
 
 DEPS = $(OBJ:.o=.d) $(SOLVER_RESULT_OBJ:.o=.d) $(CONSTRAINT_OBJ:.o=.d) \
-       $(SOLVER_OPTIONS_OBJ:.o=.d) $(STRUCTURE_OBJ:.o=.d)
+       $(SOLVER_OPTIONS_OBJ:.o=.d) $(SOLVER_WARM_START_OBJ:.o=.d) $(STRUCTURE_OBJ:.o=.d)
 
 .PHONY: all clean test-binaries unit-test-binaries
 
@@ -61,7 +63,7 @@ CPLEX_OBJECTS = $(OBJDIR)/cplexSolver/src/CPLEXSolver.o \
                 $(OBJDIR)/mipBestPathSolver/src/main.o \
                 $(OBJDIR)/mipBestPathSolver/src/model/RCPPSolver.o \
                 $(OBJDIR)/mipBestPathSolver/src/heuristic/FixAndOptimize.o \
-                $(SOLVER_RESULT_OBJ) $(SOLVER_OPTIONS_OBJ)
+                $(SOLVER_RESULT_OBJ) $(SOLVER_OPTIONS_OBJ) $(SOLVER_WARM_START_OBJ)
 $(CPLEX_OBJECTS): CPPFLAGS += -DIL_STD $(CPLEX_INC)
 
 $(filter $(OBJDIR)/mipBestPathSolver/src/constraints/%,$(OBJ)) $(CONSTRAINT_OBJ): CPPFLAGS += -DIL_STD $(CPLEX_INC)
@@ -77,6 +79,9 @@ $(CONSTRAINT_BIN): $(CONSTRAINT_OBJ) $(CORE_OBJ)
 	$(CXX) $(LDFLAGS) $(CPLEX_LIB) $^ $(CPLEX_LDLIBS) $(LDLIBS) -o $@
 
 $(SOLVER_OPTIONS_BIN): $(SOLVER_OPTIONS_OBJ) $(CORE_OBJ)
+	$(CXX) $(LDFLAGS) $(CPLEX_LIB) $^ $(CPLEX_LDLIBS) $(LDLIBS) -o $@
+
+$(SOLVER_WARM_START_BIN): $(SOLVER_WARM_START_OBJ) $(CORE_OBJ)
 	$(CXX) $(LDFLAGS) $(CPLEX_LIB) $^ $(CPLEX_LDLIBS) $(LDLIBS) -o $@
 
 $(OBJDIR)/graph_test: $(OBJDIR)/tests/graph_test.o $(addprefix $(OBJDIR)/mipBestPathSolver/src/,graph/Graph.o graph/NeutralExpandedGraph.o graph/SuperGraph.o util/HashMap.o model/Instance.o io/InstanceReader.o io/BestClusterPathInstanceReader.o io/ClusterAssignmentReader.o)
@@ -103,15 +108,16 @@ $(OBJDIR)/neutral_expanded_graph_test: $(OBJDIR)/tests/neutral_expanded_graph_te
 unit-test-binaries: $(STRUCTURE_BINS)
 
 test-binaries: $(BIN) $(SOLVER_RESULT_BIN) $(CONSTRAINT_BIN) \
-               $(SOLVER_OPTIONS_BIN) $(STRUCTURE_BINS)
+               $(SOLVER_OPTIONS_BIN) $(SOLVER_WARM_START_BIN) $(STRUCTURE_BINS)
 
 clean:
 	$(RM) -r $(OBJDIR)/cplexSolver $(OBJDIR)/mipBestPathSolver
 	$(RM) $(SOLVER_RESULT_OBJ) $(SOLVER_RESULT_OBJ:.o=.d) \
 	      $(CONSTRAINT_OBJ) $(CONSTRAINT_OBJ:.o=.d) \
 	      $(SOLVER_OPTIONS_OBJ) $(SOLVER_OPTIONS_OBJ:.o=.d) \
+	      $(SOLVER_WARM_START_OBJ) $(SOLVER_WARM_START_OBJ:.o=.d) \
 	      $(STRUCTURE_OBJ) $(STRUCTURE_OBJ:.o=.d)
 	$(RM) $(BIN) $(SOLVER_RESULT_BIN) $(CONSTRAINT_BIN) \
-	      $(SOLVER_OPTIONS_BIN) $(STRUCTURE_BINS)
+	      $(SOLVER_OPTIONS_BIN) $(SOLVER_WARM_START_BIN) $(STRUCTURE_BINS)
 
 -include $(DEPS)

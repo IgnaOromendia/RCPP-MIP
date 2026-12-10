@@ -174,6 +174,37 @@ SolveResult RCPPSolver::solve(double gapTolerance) {
 	return _solve_result;
 }
 
+void RCPPSolver::add_warm_start(const SolveResult& result) {
+	IloNumVarArray variables(_env);
+	IloNumArray values;
+
+	const auto release_arrays = [&] {
+		if (values.getImpl()) values.end();
+		variables.end();
+	};
+
+	const auto append = [&](const auto& arc, const VariableMatrix& matrix) {
+		variables.add(matrix[arc.id][arc.vehicle]);
+		values.add(arc.value);
+	};
+
+	try {
+		values = IloNumArray(_env);
+		const Solution& solution = result._solution;
+		for (const auto& arc : solution.service) append(arc, _X);
+		for (const auto& arc : solution.traversals) append(arc, _Y);
+		for (const auto& arc : solution.flow) append(arc, _F);
+		for (const auto& arc : solution.deposit_traversals) append(arc, arc.from == -1 ? _YDK : _YKD);
+		for (const auto& arc : solution.deposit_flow) append(arc, _FDK);
+
+		addWarmStart(variables, values);
+	} catch (...) {
+		release_arrays();
+		throw;
+	}
+	release_arrays();
+}
+
 void RCPPSolver::fix_incumbent_3D_variables(const vector<ArcValue<long long>>& arcs, VariableMatrix& V, const edgeKeySet& free_edges, std::vector<VariableBounds>& original_bounds) {
 	for (const ArcValue<long long>& value: arcs) {
 		const SuperArc& arc = *_super_graph.super_arc_with_id(value.id);

@@ -84,6 +84,9 @@ def main():
         run([sys.executable, ROOT / 'tests/run_solver_cluster_test.py'], directory, 0)
     print('PASS run-solver-cluster')
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
+        run([sys.executable, ROOT / 'tests/run_solver_multiobjective_test.py'], directory, 0)
+    print('PASS run-solver-multiobjective')
+    with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
         run([sys.executable, ROOT / 'tests/run_solver_preprocessing_test.py'], directory, 0)
     print('PASS run-solver-preprocessing')
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
@@ -124,6 +127,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
         run([build / 'solver_options_test', FIXTURES], directory, 0)
     print('PASS solver_options_test')
+    with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
+        run([build / 'solver_warm_start_test'], directory, 0)
+    print('PASS solver_warm_start_test')
     with tempfile.TemporaryDirectory(prefix='rcpp-test-') as directory:
         run([build / 'best_cluster_path_solver_test'], directory, 0)
     print('PASS best_cluster_path_solver_test')

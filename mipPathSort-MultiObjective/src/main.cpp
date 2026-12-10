@@ -33,15 +33,21 @@ int main(int argc, char** argv) try {
     if (input->order) {
         result = distance_solver.solve(0.01);
         if (!result.has_solution) return report_no_solution(result, 1, "distancia");
+
         const double min_distance = result.get_obj_value();
         std::cout << "Distance: " << min_distance << std::endl;
+
+        crossings_solver.add_warm_start(result);
         crossings_solver.set_max_distance(min_distance * (1 + input->percent));
         result = crossings_solver.solve(0.01);
     } else {
         result = crossings_solver.solve(0.01);
         if (!result.has_solution) return report_no_solution(result, 1, "cruces");
+
         const double min_crosses = result.get_obj_value();
         std::cout << "Crosses: " << min_crosses << std::endl;
+
+        distance_solver.add_warm_start(result);
         distance_solver.set_max_crossings(min_crosses * (1 + input->percent));
         result = distance_solver.solve(0.01);
     }

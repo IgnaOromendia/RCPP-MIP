@@ -23,6 +23,7 @@ class RCPPSolver : public CPLEXSolver {
 		RCPPSolver& operator=(RCPPSolver&&) = delete;
 
 		SolveResult solve(double gapTolerance = 0);
+		void add_warm_start(const SolveResult& result);
 		void set_max_crossings(long long max_crossings);
 		SolveResult solve_neighborhood(const Solution& incumbent, const edgeKeySet& free_edges, double gapTolerance);
 
