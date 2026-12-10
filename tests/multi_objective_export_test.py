@@ -10,6 +10,13 @@ import tempfile
 from best_cluster_crossings_test import Fixture, validate_route
 
 
+def check_report(result, distance, crossings):
+    report = next(line for line in result.stdout.splitlines()
+                  if line.startswith('MULTI_OBJECTIVE_PATH_RESULT '))
+    values = dict(item.split('=') for item in report.split()[1:])
+    assert float(values['distance']) == distance and int(values['crossings']) == crossings
+
+
 def check_exports(solver, directory):
     fixture = Fixture('two_clusters', 2, deposits=(2,))
     fixture.cycle([1, 2, 3], 1)
@@ -36,14 +43,17 @@ def check_exports(solver, directory):
         # Each synthetic transition costs the sum of the two cluster costs.
         distance = physical_distance + crossings * 6
         dat = output.read_text().splitlines()
-        assert float(dat[0].split()[1]) == distance
+        assert float(dat[0].split()[1]) == physical_distance, dat[0]
         assert [line for line in dat if line.startswith(('X_', 'Y_'))] == [
             f'X_{edge} = 1' for edge in range(1, 7)
         ]
-        report = next(line for line in result.stdout.splitlines()
-                      if line.startswith('MULTI_OBJECTIVE_PATH_RESULT '))
-        values = dict(item.split('=') for item in report.split()[1:])
-        assert float(values['distance']) == distance and int(values['crossings']) == crossings
+        check_report(result, distance, crossings)
+
+        without_route = directory / 'without-route.dat'
+        brief = run('--order', order, '--output', without_route)
+        assert brief.returncode == 0, (brief.stdout, brief.stderr)
+        assert without_route.read_bytes() == output.read_bytes()
+        check_report(brief, distance, crossings)
 
     previous = output.read_bytes()
     assert run('--order', '0', '--output', output, '--route-output', output).returncode == 1
@@ -54,10 +64,6 @@ def check_exports(solver, directory):
     assert run('--order', '0', '--output', nested_output,
                '--route-output', nested_output / 'route.csv').returncode == 1
     assert not nested_output.exists()
-
-    brief = run('--order', '0', '--output', directory / 'without-route.dat')
-    assert brief.returncode == 0, (brief.stdout, brief.stderr)
-    assert (directory / 'without-route.dat').read_bytes() == previous
 
     graph.write_text(graph.read_text().replace(' 1 1 1\n', ' 1 1 10001\n', 1))
     for order, objective in (('0', 'cruces'), ('1', 'distancia')):
@@ -93,7 +99,10 @@ def check_shared_street(solver, directory):
     assert set(effective) == {1, 2}
     assert sum(a != b for a, b in zip(effective, effective[1:])) == 1
     dat = output.read_text().splitlines()
-    assert dat[0] == 'OBJ: 26'  # 17 physical + 9 for the neutral transition.
+    costs = [2, 3, 5, 7]
+    physical_distance = sum(costs[int(row['arista']) - 1] for row in rows)
+    assert float(dat[0].split()[1]) == physical_distance == 17, dat[0]
+    check_report(result, distance=26, crossings=1)
     assert [line for line in dat if line.startswith(('X_', 'Y_'))] == [
         'X_1 = 1', 'X_2 = 1', 'X_4 = 1', 'Y_3 = 1'
     ]

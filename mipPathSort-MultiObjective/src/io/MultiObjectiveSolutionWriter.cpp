@@ -126,17 +126,19 @@ int MultiObjectiveSolutionWriter::write(const SolveResult& result, int original_
     }
 
     const auto circuit = SolutionEulerCircuit(super_graph.nodes_amount(), solution).circuit();
-    long double distance = 0;
+    long double expanded_distance = 0;
+    long double physical_distance = 0;
     long long crossings = 0;
     for (const auto& step : circuit) {
         if (step.kind == SolutionArcKind::Deposit) continue;
         const auto& arc = *super_graph.super_arc_with_id(step.id);
-        distance += arc.cost;
+        expanded_distance += arc.cost;
+        if (arc.edge_id >= 0 && !arc.is_neutral) physical_distance += arc.cost;
         if (arc.is_neutral && step.kind == SolutionArcKind::Traversal) ++crossings;
     }
 
     auto expanded = super_graph.to_graph_solution(solution);
-    expanded.objective = static_cast<double>(distance);
+    expanded.objective = static_cast<double>(physical_distance);
     const auto contracted = graph.contract_solution(expanded);
 
     StagedOutput dat_file(destination);
@@ -156,7 +158,8 @@ int MultiObjectiveSolutionWriter::write(const SolveResult& result, int original_
     }
 
     std::cout << "MULTI_OBJECTIVE_PATH_RESULT distance="
-              << std::setprecision(std::numeric_limits<double>::max_digits10) << contracted.objective
+              << std::setprecision(std::numeric_limits<double>::max_digits10)
+              << static_cast<double>(expanded_distance)
               << " crossings=" << crossings << '\n';
     return 0;
 } catch (const std::exception& error) {
