@@ -143,6 +143,69 @@ finalmente, para las aristas de cruce $e = (v, v')$ que simboliza cruzar del clu
 $w_{G_{N^+}}(e) = \sum_{f \in C_i \cup C_j} w_G(f)$.
 
 
+\vspace{3mm}
+
+En la Figura~\ref{fig:ejemplo-expansion-neutral}, el grafo $G$ tiene dos nodos de $C_i$ ($a$ y $b$),
+dos de $C_j$ ($c$ y $d$) y dos neutros ($v$ y $w$). Cada nodo neutro está conectado a ambos clusters,
+y la arista $(v,w)$ une los dos neutros. En $G_{N^+}$, las aristas de $C_i$ inciden en $v$ y $w$,
+mientras que las de $C_j$ inciden en las copias $v'$ y $w'$. La arista neutra tiene una versión en cada
+cluster, y las aristas punteadas $(v,v')$ y $(w,w')$ permiten cruzar entre ellos.
+
+\begin{figure}[H]
+    \centering
+    \tikzset{
+        vertice/.style={circle, draw, fill=white, minimum size=6.5mm, inner sep=0pt},
+        region/.style={rounded corners, fill=#1!9},
+        arista/.style={semithick},
+        cruce/.style={arista, dashed}
+    }
+    \begin{subfigure}[t]{0.42\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \path[region=red] (-0.45,-0.95) rectangle (0.45,0.95);
+            \path[region=blue] (2.55,-0.95) rectangle (3.45,0.95);
+            \node at (0,1.2) {$C_i$};
+            \node at (3,1.2) {$C_j$};
+
+            \node[vertice] (a) at (0,0.5) {$a$};
+            \node[vertice] (b) at (0,-0.5) {$b$};
+            \node[vertice] (v) at (1.5,0.5) {$v$};
+            \node[vertice] (w) at (1.5,-0.5) {$w$};
+            \node[vertice] (c) at (3,0.5) {$c$};
+            \node[vertice] (d) at (3,-0.5) {$d$};
+
+            \draw[arista] (a) -- (v) -- (c) -- (d) -- (w) -- (b) -- (a);
+            \draw[arista] (v) -- (w);
+        \end{tikzpicture}
+        \caption{Grafo original $G$}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.54\linewidth}
+        \centering
+        \begin{tikzpicture}
+            \path[region=red] (-0.45,-0.95) rectangle (1.7,0.95);
+            \path[region=blue] (2.55,-0.95) rectangle (4.7,0.95);
+            \node at (0.625,1.2) {$C_i$};
+            \node at (3.625,1.2) {$C_j$};
+
+            \node[vertice] (a) at (0,0.5) {$a$};
+            \node[vertice] (b) at (0,-0.5) {$b$};
+            \node[vertice] (v) at (1.25,0.5) {$v$};
+            \node[vertice] (w) at (1.25,-0.5) {$w$};
+            \node[vertice] (vc) at (3,0.5) {$v'$};
+            \node[vertice] (wc) at (3,-0.5) {$w'$};
+            \node[vertice] (c) at (4.25,0.5) {$c$};
+            \node[vertice] (d) at (4.25,-0.5) {$d$};
+
+            \draw[arista] (a) -- (v) -- (w) -- (b) -- (a);
+            \draw[arista] (vc) -- (c) -- (d) -- (wc) -- (vc);
+            \draw[cruce] (v) -- (vc);
+            \draw[cruce] (w) -- (wc);
+        \end{tikzpicture}
+        \caption{Grafo neutro expandido $G_{N^+}$}
+    \end{subfigure}
+    \caption{Expansión de un grafo de seis nodos con dos clusters y dos nodos neutros.}
+    \label{fig:ejemplo-expansion-neutral}
+\end{figure}
 
 \subsection{Pipeline (cambiar nombre)}
 
