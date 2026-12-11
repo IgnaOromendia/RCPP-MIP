@@ -130,13 +130,25 @@ deberíamos ponerlo?)
 
 \subsection{Grafo Neutro Expandido}
 
-Acá hay que describir el grafo que se genera con los clusters y la expansion que generamos para poder navegar 
-las neutras y modelar el cambio de cluster correctamente
+-- Agregar Motiviación y revisar definiciones--
 
-Agregar imagenes para que se entienda.
+Sea $G = (V,E)$ un grafo, $E_N \subset E$ las aristas neutras y $V_N \subset V$ los nodos de las arsitas neutras. Definimos 
+$G_{N^+} = (V_{N^+}, E_{N^+})$ como el grafo neutro expandido donde se duplican los nodos neutros, se conectan con sus copias y entre ellos
+formando una separación entre clusters. Definimos $V_{N^+} = V \cup D_V$ donde $D_V$ es el conjunto de nodos duplicados. Sean $v'$ y $w'$ copias 
+de los nodos neutros $v$ y $w$ en $G$ respectivamente, $D_V = \{ v' : \exists w \in V_N \land (v, w) \in E_N \}$. 
+Luego $E_{N^+} = E \cup D_E \cup Z$, donde $D_E$ es el conjunto de aristas duplicadas definido como $D_E = \{ (v', w') : (v,w) \in E \}$ y 
+$Z$ es el conjunto de aristas de cruce, $Z = \{ (v, v'): v \in V_N \land v' \in D \}$. Con respecto a los pesos, si nombramos a $w_G(e)$ com la 
+función de pesos de $G$, $w_{G_{N^+}}(e)$ = $w_G(e)$ para $e \in E$, $w_{G_{N^+}}(e')$ = $w_G(e)$ para $e' \in D_E$ y $e$ su copia original, y 
+finalmente, para las aristas de cruce $e = (v, v')$ que simboliza cruzar del cluster $C_i$ al $C_j$, 
+$w_{G_{N^+}}(e) = \sum_{f \in C_i \cup C_j} w_G(f)$.
+
+
 
 \subsection{Pipeline (cambiar nombre)}
 
 Explicar que una vez construido este ultimo grafo corremos el modelo que minimiza el problema, luego partimos en subproblema, 
 resolvemos cada uno de estos y mergeamos
 
+\section{Etapas (cambiar nombre)}
+
+Introducir el modelo y sus combinaciones
