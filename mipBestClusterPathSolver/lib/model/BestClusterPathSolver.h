@@ -9,7 +9,6 @@ class BestClusterPathSolver : public RCPPSolver {
 public:
     BestClusterPathSolver(
         const SuperGraph& super_graph,
-        const set<int>& neutral_edges,
         ModelOptions options = {});
 
     void set_max_distance(double max_distance);

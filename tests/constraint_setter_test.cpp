@@ -1,3 +1,4 @@
+#include <CPLEXSolver.h>
 #include "TestInstance.h"
 #include "lib/constraints/FlowConstraintSetter.h"
 #include "lib/constraints/PathConstraintSetter.h"
@@ -89,6 +90,53 @@ void test_base(IloEnv& env) {
           "Empty constraint was reported as added");
     empty.end();
     expect_rows(model, {{"custom", row}});
+}
+
+void test_constant_rows(IloEnv& env) {
+    IloModel model(env);
+    ConstraintSetter setter(env, model);
+    IloExpr constant(env);
+    check(setter.add_constraint(1, constant, 1, "zero_equals_one"),
+          "0 = 1 must be added to the model");
+    constant += 2.5;
+    check(!setter.add_constraint(2.5, constant, 3, "within_bounds"),
+          "A nonzero constant within bounds must be skipped");
+    check(setter.add_constraint(-IloInfinity, constant, 2, "above_upper_bound"),
+          "A constant above the upper bound must be added");
+    constant.end();
+    expect_rows(model, {{"zero_equals_one", {1, 1, {}}},
+                        {"above_upper_bound", {-IloInfinity, -0.5, {}}}});
+}
+
+class ConstantRowSolver : public CPLEXSolver {
+public:
+    void add_constant_row(IloNum lower, IloNum value, IloNum upper) {
+        IloExpr expression = create_expression();
+        expression += value;
+        add_constraint(lower, expression, upper, "constant");
+        expression.end();
+    }
+
+private:
+    void set_objective() override {
+        IloExpr expression = create_expression();
+        expression += IloNumVar(_env, 0, 1, ILOINT);
+        add_minimization_objective(expression);
+        expression.end();
+    }
+};
+
+void test_solver_constant_rows() {
+    ConstantRowSolver solver;
+    solver.add_constant_row(0, 0, 0);
+    solver.add_constant_row(2, 2.5, 3);
+    solver.generate_MIP();
+    check(solver.solve().has_solution, "Tautologies must leave the model feasible");
+
+    solver.add_constant_row(-IloInfinity, 2.5, 2);
+    const auto result = solver.solve();
+    check(!result.has_solution && result.status == IloAlgorithm::Infeasible,
+          "A contradictory constant row must make the model infeasible");
 }
 
 void test_service(IloEnv& env, const SuperGraph& graph, const Variables& v) {
@@ -216,6 +264,8 @@ int main() {
     try {
         Environment owner;
         test_base(owner.env);
+        test_constant_rows(owner.env);
+        test_solver_constant_rows();
         Instance instance;
         instance.vehicles = 2;
         instance.nodes = 4;

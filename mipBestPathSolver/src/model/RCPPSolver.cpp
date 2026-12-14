@@ -26,15 +26,12 @@ RCPPSolver::RCPPSolver(const SuperGraph& super_graph, int vehicles, ModelOptions
 
 void RCPPSolver::generate_constraints() {
 	PathConstraintSetter path_constriant_setter(_super_graph, _trucks, _env, _model);
-	path_constriant_setter.set_service_constraint(_X);
-	path_constriant_setter.set_continuity_constraint(_X, _Y, _YDK, _YKD);
+	set_path_constraints(path_constriant_setter);
 	path_constriant_setter.set_deposit_arrival_constraint(_YKD);
 	path_constriant_setter.set_deposit_departure_constraint(_YDK);
 
 	FlowConstraintSetter flow_constraint_setter(_super_graph, _trucks, _env, _model);
-	flow_constraint_setter.set_deposit_flow_constraint(_X, _FDK);
-	flow_constraint_setter.set_flow_conservation_constraint(_X, _F, _FDK);
-	flow_constraint_setter.set_flow_bounds_constraint(_X, _Y, _F, _FDK, _YDK, _options.capacity);
+	set_flow_constraints(flow_constraint_setter);
 }
 
 void RCPPSolver::invalidate_result() {
@@ -112,6 +109,17 @@ IloNum RCPPSolver::deposit_traversal_upper_bound() const {
     return 1;
 }
 
+void RCPPSolver::set_path_constraints(PathConstraintSetter& setter) {
+	setter.set_service_constraint(_X);
+	setter.set_continuity_constraint(_X, _Y, _YDK, _YKD);
+}
+
+void RCPPSolver::set_flow_constraints(FlowConstraintSetter &setter) {
+	setter.set_deposit_flow_constraint(_X, _FDK);
+	setter.set_flow_conservation_constraint(_X, _F, _FDK);
+	setter.set_flow_bounds_constraint(_X, _Y, _F, _FDK, _YDK, _options.capacity);
+}
+
 IloExpr RCPPSolver::distance_expression() {
 	IloExpr distance = create_expression();
 
@@ -126,11 +134,13 @@ IloExpr RCPPSolver::distance_expression() {
 	return distance;
 }
 
-IloExpr RCPPSolver::crossing_expression(const vector<int>& arc_ids) {
+IloExpr RCPPSolver::crossing_expression() {
 	IloExpr crossings = create_expression();
-	for (int arc_id : arc_ids) {
-		for (int p = 1; p < _trucks; ++p)
-			crossings += _Y[arc_id][p];
+	for (int p = 1; p < _trucks; ++p) {
+		for (const SuperArc& arc : _super_graph.arcs()) {
+			if (arc.is_crossing_neutral)
+				crossings += _Y[arc.id][p];
+		}	
 	}
 	return crossings;
 }
@@ -145,11 +155,7 @@ void RCPPSolver::set_max_crossings(long long max_crossings) {
 	if (_max_crossings.getImpl()) {
 		_max_crossings.setUB(max_crossings);
 	} else {
-		vector<int> arc_ids;
-		for (const SuperArc& arc : _super_graph.arcs()) {
-			if (arc.is_crossing_neutral) arc_ids.push_back(arc.id);
-		}
-		IloExpr crossings = crossing_expression(arc_ids);
+		IloExpr crossings = crossing_expression();
 		IloRange range(_env, -IloInfinity, crossings, max_crossings, "max_crossings");
 		crossings.end();
 		_model.add(range);

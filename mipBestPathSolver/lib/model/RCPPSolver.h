@@ -11,6 +11,9 @@ using namespace std;
 
 typedef pair<int,int> pii;
 
+class PathConstraintSetter;
+class FlowConstraintSetter;
+
 class RCPPSolver : public CPLEXSolver {
 	public:
 		// Borrows the graph: it must outlive the solver and must not be moved or modified.
@@ -57,8 +60,11 @@ class RCPPSolver : public CPLEXSolver {
 		void set_objective() override;
 		void invalidate_result() override;
 		IloExpr distance_expression();
-		IloExpr crossing_expression(const vector<int>& arc_ids);
+		IloExpr crossing_expression();
 		virtual IloNum deposit_traversal_upper_bound() const;
+
+		void set_path_constraints(PathConstraintSetter& setter);
+		void set_flow_constraints(FlowConstraintSetter& setter);
 
 		VariableMatrix _X;
 		VariableMatrix _Y;

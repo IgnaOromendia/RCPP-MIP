@@ -216,7 +216,7 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
     const SuperGraph super_graph(
         expanded, expanded.get_turns(), expanded.get_illegal_turns(),
         expanded.get_illegal_ext_turns());
-    BestClusterPathSolver solver(super_graph, expanded.get_neutral_edges());
+    BestClusterPathSolver solver(super_graph);
     solver.generate_MIP();
     const SolveResult result = solver.solve(0);
     check(result.has_solution && result.status == IloAlgorithm::Optimal &&
@@ -358,7 +358,7 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
     for (int id : expanded.expanded_arc_ids())
         if (id >= 5 && expanded.edge_cluster(id) == 1) copy_id = id;
     check(copy_id >= 0, "Missing shared-street copy in cluster 1");
-    InspectableBestClusterPathSolver solver(super, expanded.get_neutral_edges());
+    InspectableBestClusterPathSolver solver(super);
     solver.generate_MIP();
     for (const SuperArc& arc : super.arcs())
         if (arc.edge_id == copy_id)
@@ -514,7 +514,7 @@ void check_cross_cluster_prohibitions() {
         expanded.get_illegal_ext_turns());
 
     const SuperGraph unrestricted_super(expanded, {}, {});
-    BestClusterPathSolver unrestricted_solver(unrestricted_super, expanded.get_neutral_edges());
+    BestClusterPathSolver unrestricted_solver(unrestricted_super);
     unrestricted_solver.generate_MIP();
     const SolveResult unrestricted_result = unrestricted_solver.solve(0);
     check(unrestricted_result.has_solution &&
@@ -522,7 +522,7 @@ void check_cross_cluster_prohibitions() {
               std::abs(unrestricted_result.get_obj_value() - 3) < 1e-9,
           "Direct crossings without prohibitions must preserve the three-crossing optimum");
 
-    BestClusterPathSolver expanded_solver(expanded_super, expanded.get_neutral_edges());
+    BestClusterPathSolver expanded_solver(expanded_super);
     expanded_solver.generate_MIP();
     const SolveResult expanded_result = expanded_solver.solve(0);
     std::cout << "Prohibited turns: original=" << input.illegal_turns.size()
@@ -913,7 +913,7 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
     const NeutralExpandedGraph expanded(input);
     const SuperGraph super(expanded, expanded.get_turns(), expanded.get_illegal_turns(),
                            expanded.get_illegal_ext_turns());
-    BestClusterPathSolver solver(super, expanded.get_neutral_edges());
+    BestClusterPathSolver solver(super);
     solver.generate_MIP();
     const auto result = solver.solve(0);
     check(result.has_solution && result.status == IloAlgorithm::Optimal,
@@ -1039,7 +1039,7 @@ void check_objective_degradation() {
     expect_route(distance_solver.solve(), 98, 98, 2);
     expect_route(shortest, 98, 98, 2);
 
-    BestClusterPathSolver crossing_solver(super, graph.neutral_edges);
+    BestClusterPathSolver crossing_solver(super);
     crossing_solver.generate_MIP();
     expect_route(crossing_solver.solve(), 0, 111, 0);
     crossing_solver.set_max_distance(108.5);
@@ -1151,8 +1151,7 @@ int main(int argc, char** argv) {
         const SuperGraph super_graph(
             instance, instance.get_turns(), instance.get_illegal_turns());
         const std::set<int>& neutral_edges = instance.get_neutral_edges();
-        InspectableBestClusterPathSolver solver(
-            super_graph, neutral_edges);
+        InspectableBestClusterPathSolver solver(super_graph);
         solver.generate_MIP();
 
         std::set<int> neutral_arc_ids;

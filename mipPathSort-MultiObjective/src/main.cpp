@@ -26,7 +26,7 @@ int main(int argc, char** argv) try {
     RCPPSolver distance_solver(super_graph, input->instance.vehicles);
     distance_solver.generate_MIP();
 
-    BestClusterPathSolver crossings_solver(super_graph, graph.get_neutral_edges());
+    BestClusterPathSolver crossings_solver(super_graph);
     crossings_solver.generate_MIP();
 
     SolveResult result;

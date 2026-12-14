@@ -1,6 +1,7 @@
 #ifndef CPLEXSOLVER_H
 #define CPLEXSOLVER_H
 
+#include <ConstraintSetter.hpp>
 #include <ilcplex/ilocplex.h>
 #include <string>
 #include <utility>
@@ -86,6 +87,9 @@ protected:
     IloModel _model;
     IloCplex _solver;
     bool _model_extracted = false;
+
+private:
+    ConstraintSetter _constraint_setter{_env, _model};
 };
 
 #endif

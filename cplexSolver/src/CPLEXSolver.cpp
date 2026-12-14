@@ -89,8 +89,7 @@ IloExpr CPLEXSolver::create_expression() {
 }
 
 void CPLEXSolver::add_constraint(IloNum lhs, IloExpr& expression, IloNum rhs, const std::string& name) {
-    if (not expression.getLinearIterator().ok()) return;
-    _model.add(IloRange(_env, lhs, expression, rhs, name.c_str()));
+    _constraint_setter.add_constraint(lhs, expression, rhs, name);
 }
 
 void CPLEXSolver::add_minimization_objective(const IloExpr& expression) {

@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
         const SuperGraph super_graph(graph, graph.get_turns(), graph.get_illegal_turns(), graph.get_illegal_ext_turns());
 
         // Minimze cluster crossings
-        BestClusterPathSolver solver(super_graph, graph.get_neutral_edges());
+        BestClusterPathSolver solver(super_graph);
         solver.generate_MIP();
         const SolveResult global_result = solver.solve(relative_gap);
 

@@ -74,13 +74,10 @@ void ClusterRCPPSolver::set_boundary_constraints() {
 }
 
 void ClusterRCPPSolver::generate_constraints() {
-    PathConstraintSetter path(_super_graph, _trucks, _env, _model);
-    path.set_service_constraint(_X);
-    path.set_continuity_constraint(_X, _Y, _YDK, _YKD);
+    PathConstraintSetter path_constraint_setter(_super_graph, _trucks, _env, _model);
+    set_path_constraints(path_constraint_setter);
     set_boundary_constraints();
 
-    FlowConstraintSetter flow(_super_graph, _trucks, _env, _model);
-    flow.set_deposit_flow_constraint(_X, _FDK);
-    flow.set_flow_conservation_constraint(_X, _F, _FDK);
-    flow.set_flow_bounds_constraint(_X, _Y, _F, _FDK, _YDK, _options.capacity);
+    FlowConstraintSetter flow_constraint_setter(_super_graph, _trucks, _env, _model);
+    set_flow_constraints(flow_constraint_setter);
 }
