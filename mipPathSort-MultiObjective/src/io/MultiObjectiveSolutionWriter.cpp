@@ -97,7 +97,7 @@ void write_route(std::ostream& stream, const NeutralExpandedGraph& graph,
         const auto& step = circuit[index];
         if (step.kind == SolutionArcKind::Deposit) continue;
         const auto& arc = *super_graph.super_arc_with_id(step.id);
-        if (arc.edge_id < 0 || arc.is_neutral) continue;
+        if (arc.edge_id < 0 || arc.is_crossing_neutral) continue;
         const int from = graph.original_node_id(super_graph.original_node(arc.from));
         const int to = graph.original_node_id(super_graph.original_node(arc.to));
         stream << "1," << index + 1 << ',' << from + 1 << ',' << to + 1 << ','
@@ -133,8 +133,8 @@ int MultiObjectiveSolutionWriter::write(const SolveResult& result, int original_
         if (step.kind == SolutionArcKind::Deposit) continue;
         const auto& arc = *super_graph.super_arc_with_id(step.id);
         expanded_distance += arc.cost;
-        if (arc.edge_id >= 0 && !arc.is_neutral) physical_distance += arc.cost;
-        if (arc.is_neutral && step.kind == SolutionArcKind::Traversal) ++crossings;
+        if (arc.edge_id >= 0 && !arc.is_crossing_neutral) physical_distance += arc.cost;
+        if (arc.is_crossing_neutral && step.kind == SolutionArcKind::Traversal) ++crossings;
     }
 
     auto expanded = super_graph.to_graph_solution(solution);

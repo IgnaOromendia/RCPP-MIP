@@ -52,7 +52,7 @@ SubtourBreaker::SubtourBreaker(const SuperGraph& graph, const NeutralExpandedGra
     map<EdgeKey, int> direct;
     for (const auto& arc : graph.arcs()) {
         if (arc.edge_id == -1) direct.emplace(EdgeKey(arc.from, arc.to), arc.id);
-        if (arc.edge_id < 0 || arc.is_neutral) continue;
+        if (arc.edge_id < 0 || arc.is_crossing_neutral) continue;
         cluster[arc.from] = cluster[arc.to] = expanded.edge_cluster(arc.edge_id);
         street_other_end[arc.from] = graph.original_node(arc.to);
         street_other_end[arc.to] = graph.original_node(arc.from);

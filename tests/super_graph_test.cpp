@@ -38,13 +38,13 @@ void check_default_graph() {
 auto arc_values(const SuperArc& arc) {
     return std::tie(arc.id, arc.edge_id, arc.requested_idx, arc.from, arc.to,
                     arc.zone, arc.cost, arc.demand, arc.pair, arc.requested,
-                    arc.is_neutral);
+                    arc.is_crossing_neutral);
 }
 
 void check_super_arc_neutral_default() {
     const SuperArc ordinary(0, 0, -1, 0, 1, 0, 1, 0, -1);
     const SuperArc neutral(1, 1, -1, 1, 2, 0, 1, 0, -1, true);
-    check(!ordinary.is_neutral && neutral.is_neutral,
+    check(!ordinary.is_crossing_neutral && neutral.is_crossing_neutral,
           "SuperArc neutrality constructor default/override");
 }
 
@@ -87,7 +87,7 @@ void check_neutral_propagation(const std::string& fixture) {
     const SuperGraph super_graph(graph, {}, {});
     for (const SuperArc& arc : super_graph.arcs()) {
         const bool expected = arc.edge_id == 1;
-        check(arc.is_neutral == expected,
+        check(arc.is_crossing_neutral == expected,
               "SuperArc must preserve neutral-edge classification");
     }
 }
@@ -152,7 +152,7 @@ void check_extended_turn_generation() {
     Solution solution;
     solution.objective = 13;
     for (const SuperArc& arc : graph.arcs()) {
-        if (!arc.is_neutral) continue;
+        if (!arc.is_crossing_neutral) continue;
         check(arc.edge_id == 1 && arc.cost == 7.5 && arc.zone == 0 &&
                   arc.demand == 0 && !arc.requested &&
                   arc.requested_idx == -1 && arc.pair == -1,
@@ -472,7 +472,7 @@ void check_super_graph(const std::string& fixture, int undirected_count) {
         if (arc.id < super_id) continue;
         const bool deposit_arc = arc.from == super_graph.deposit() || arc.to == super_graph.deposit();
         check(arc.edge_id == (deposit_arc ? -2 : -1), "Connector sentinel");
-        check(!arc.requested && !arc.is_neutral && arc.requested_idx == -1 && arc.pair == -1,
+        check(!arc.requested && !arc.is_crossing_neutral && arc.requested_idx == -1 && arc.pair == -1,
               "Connectors must not refer to required edges or orientation pairs");
         if (deposit_arc) ++deposit_count;
         else ++turns_count;

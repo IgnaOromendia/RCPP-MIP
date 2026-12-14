@@ -24,7 +24,7 @@ void audit_route(const NeutralExpandedGraph& graph, const SuperGraph& super_grap
             previous_cluster = 0;
             continue;
         }
-        if (arc.is_neutral) {
+        if (arc.is_crossing_neutral) {
             ++pending_crossings;
             ++crossings;
             continue;
@@ -50,7 +50,7 @@ string serialize_route(const NeutralExpandedGraph& graph, const SuperGraph& supe
         const auto& step = circuit[index];
         if (step.kind == SolutionArcKind::Deposit) continue;
         const auto& arc = *super_graph.super_arc_with_id(step.id);
-        if (arc.is_neutral || arc.edge_id < 0) continue;
+        if (arc.is_crossing_neutral || arc.edge_id < 0) continue;
         const int from = graph.original_node_id(super_graph.original_node(arc.from));
         const int to = graph.original_node_id(super_graph.original_node(arc.to));
         csv << "1," << index + 1 << ',' << from + 1 << ',' << to + 1 << ','

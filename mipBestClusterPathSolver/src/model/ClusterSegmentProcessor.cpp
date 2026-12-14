@@ -83,7 +83,7 @@ void ClusterSegmentProcessor::process_segment(const ClusterSolutionArc& segment)
     const SuperArc& arc = *_super_graph.super_arc_with_id(segment.id);
 
     // Un neutral_in_out cierra la visita actual y abre la del cluster vecino.
-    if (arc.is_neutral) {
+    if (arc.is_crossing_neutral) {
         process_cluster_crossing(arc);
         return;
     }

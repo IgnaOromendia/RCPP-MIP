@@ -7,7 +7,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from best_cluster_crossings_test import Fixture, validate_route
+from best_cluster_crossings_test import Fixture, execute, fixtures, validate_route
+
+
+def reference_distance(stdout):
+    return float(next(line.partition(':')[2] for line in stdout.splitlines()
+                      if line.startswith('Distance: ')))
 
 
 def check_report(result, distance, crossings):
@@ -102,10 +107,25 @@ def check_shared_street(solver, directory):
     costs = [2, 3, 5, 7]
     physical_distance = sum(costs[int(row['arista']) - 1] for row in rows)
     assert float(dat[0].split()[1]) == physical_distance == 17, dat[0]
+    assert reference_distance(result.stdout) == physical_distance, result.stdout
     check_report(result, distance=26, crossings=1)
     assert [line for line in dat if line.startswith(('X_', 'Y_'))] == [
         'X_1 = 1', 'X_2 = 1', 'X_4 = 1', 'Y_3 = 1'
     ]
+
+
+def check_physical_distance_budget(solver, directory):
+    fixture = next(fixture for fixture in fixtures() if fixture.name == 'crossings_before_distance')
+    graph, turns, clusters, neutral = fixture.write(directory)
+    output, route = directory / 'solution.dat', directory / 'route.csv'
+    stdout = execute([solver, graph, turns, '--clusters', clusters, '--neutral-nodes', neutral,
+                      '--order', '1', '--max-degradation-percent', '10',
+                      '--output', output, '--route-output', route], directory)
+    assert reference_distance(stdout) == 13, stdout
+    with route.open(newline='') as stream:
+        crossings, physical_distance = validate_route(fixture, list(csv.DictReader(stream)))
+    assert crossings == 4 and 13 <= physical_distance <= 14.3, (crossings, physical_distance)
+    assert float(output.read_text().splitlines()[0].split()[1]) == physical_distance
 
 
 if __name__ == '__main__':
@@ -116,4 +136,6 @@ if __name__ == '__main__':
         check_exports(args.solver.resolve(), Path(workdir))
     with tempfile.TemporaryDirectory(prefix='multi-objective-shared-street-') as workdir:
         check_shared_street(args.solver.resolve(), Path(workdir))
+    with tempfile.TemporaryDirectory(prefix='multi-objective-distance-budget-') as workdir:
+        check_physical_distance_budget(args.solver.resolve(), Path(workdir))
     print('PASS multiobjective exports')

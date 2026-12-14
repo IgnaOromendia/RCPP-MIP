@@ -235,9 +235,8 @@ def main():
         ], directory, 0)
         output = Path(directory) / "data" / "5" / "min_dist_5.dat"
         contents = output.read_text()
-        # One pass over each street costs 12; the required cluster change
-        # costs another 12. This route also attains the lower bound of 24.
-        check(contents.startswith("OBJ: 24\n"),
+        # One pass over each physical street costs 12.
+        check(contents.startswith("OBJ: 12\n"),
               "Expanded solver did not preserve its optimized objective")
         check("X_1 = 1" in contents and "X_2 = 1" in contents and
               "X_4 = 1" in contents and "Y_3 = 1" in contents,

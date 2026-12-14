@@ -364,13 +364,13 @@ void check_six_node_boundary_expansion() {
     };
     const SuperArc& copy_forward = physical(copy_id, 6, 7);
     const SuperArc& copy_reverse = physical(copy_id, 7, 6);
-    check(!copy_forward.is_neutral && !copy_reverse.is_neutral &&
+    check(!copy_forward.is_crossing_neutral && !copy_reverse.is_crossing_neutral &&
               copy_forward.pair == copy_reverse.id && copy_reverse.pair == copy_forward.id,
           "Both copy orientations must be physical and paired");
     auto check_turn = [&](const SuperArc& from, const SuperArc& to, bool crossing) {
         for (const SuperArc& arc : super.arcs()) {
             if (arc.from != from.to || arc.to != to.from) continue;
-            check(arc.is_neutral == crossing &&
+            check(arc.is_crossing_neutral == crossing &&
                       (crossing ? expanded.is_neutral_edge(arc.edge_id) : arc.edge_id == -1),
                   "Only a transition between clusters must count as a crossing");
             return;
@@ -450,13 +450,13 @@ void check_boundary_copies(int clusters) {
     const SuperGraph super(expanded, expanded.get_turns(), expanded.get_illegal_turns(),
                            expanded.get_illegal_ext_turns());
     for (const SuperArc& connector : super.arcs()) {
-        if (connector.edge_id != -1 && !connector.is_neutral) continue;
+        if (connector.edge_id != -1 && !connector.is_crossing_neutral) continue;
         const SuperArc* incoming = nullptr;
         const SuperArc* outgoing = nullptr;
         for (const SuperArc* arc : super.super_arcs_to(connector.from))
-            if (arc->edge_id >= 0 && !arc->is_neutral) incoming = arc;
+            if (arc->edge_id >= 0 && !arc->is_crossing_neutral) incoming = arc;
         for (const SuperArc* arc : super.super_arcs_from(connector.to))
-            if (arc->edge_id >= 0 && !arc->is_neutral) outgoing = arc;
+            if (arc->edge_id >= 0 && !arc->is_crossing_neutral) outgoing = arc;
         check(incoming && outgoing, "Turn must join two physical orientations");
         auto original_endpoints = [&](const SuperArc& arc) {
             Solution physical;
@@ -506,7 +506,7 @@ void check_shared_street() {
           "Both copies must expose the same service");
     const auto turn = [&](const SuperArc& from, const SuperArc& to) {
         for (const SuperArc* arc : super.super_arcs_from(from.to))
-            if (arc->to == to.from) return arc->is_neutral ? 1 : 0;
+            if (arc->to == to.from) return arc->is_crossing_neutral ? 1 : 0;
         return -1;
     };
     const auto& left = *super.super_arc_with_id(0);
@@ -540,7 +540,7 @@ void check_shared_corridor_intersection() {
 
     std::map<std::pair<int, int>, const SuperArc*> streets;
     for (const auto& arc : super.arcs())
-        if (arc.edge_id >= 0 && !arc.is_neutral)
+        if (arc.edge_id >= 0 && !arc.is_crossing_neutral)
             streets.emplace(std::make_pair(expanded.original_edge_id(arc.edge_id),
                 expanded.edge_cluster(arc.edge_id)), &arc);
     check(streets.size() == 9 && !streets.count({2, 3}) && !streets.count({4, 1}),
@@ -549,7 +549,7 @@ void check_shared_corridor_intersection() {
         const auto& incoming = *streets.at({from, from_side});
         const auto& outgoing = *streets.at({to, to_side});
         for (const auto* arc : super.super_arcs_from(incoming.to))
-            if (arc->to == outgoing.from) return arc->is_neutral ? 1 : 0;
+            if (arc->to == outgoing.from) return arc->is_crossing_neutral ? 1 : 0;
         return -1;
     };
     check(turn(0, 1, 1, 1) == 0 && turn(1, 1, 2, 1) == 0 &&

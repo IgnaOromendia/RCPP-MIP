@@ -29,7 +29,7 @@ void check(bool condition, const std::string& message) {
 std::set<int> physical_records(const SuperGraph& graph, bool directed_only = false) {
     std::set<int> records;
     for (const SuperArc& arc : graph.arcs()) {
-        check(!arc.is_neutral, "A synthetic connector leaked into a cluster subproblem");
+        check(!arc.is_crossing_neutral, "A synthetic connector leaked into a cluster subproblem");
         if (arc.edge_id < 0) continue;
         check(!directed_only || arc.pair == -1, "Expected a directed physical record");
         records.insert(arc.edge_id);
@@ -203,7 +203,7 @@ Solution three_cluster_circuit(const SuperGraph& super_graph, int repetitions = 
                 solution.traversals.emplace_back(connector, 1);
             else
                 ++existing->value;
-            if (connector.is_neutral) ++solution.objective;
+            if (connector.is_crossing_neutral) ++solution.objective;
         }
     }
     const SuperArc& arrival = connection(route.back()->to, super_graph.deposit());
@@ -267,14 +267,14 @@ void check_three_cluster_pipeline(const Instance& input, bool check_changed_port
           "Merged distance must count the nine physical arcs only");
     std::map<int, long long> expected_crossings, merged_crossings;
     for (const auto& traversal : global.traversals)
-        if (super_graph.super_arc_with_id(traversal.id)->is_neutral)
+        if (super_graph.super_arc_with_id(traversal.id)->is_crossing_neutral)
             expected_crossings[traversal.id] += traversal.value;
     check(expected_crossings.size() == 3, "Expected three distinct directed crossings");
     for (const auto& [id, value] : expected_crossings)
         check(value == repetitions, "Each directed crossing must retain every lap");
     long long crossings = 0;
     for (const auto& traversal : merged.traversals)
-        if (super_graph.super_arc_with_id(traversal.id)->is_neutral) {
+        if (super_graph.super_arc_with_id(traversal.id)->is_crossing_neutral) {
             crossings += traversal.value;
             merged_crossings[traversal.id] += traversal.value;
         }
@@ -364,7 +364,7 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
         if (arc.edge_id == copy_id)
             check(solver.y_objective_coefficient(arc.id, 1) == 0,
                   "Using a physical copy must cost zero crossings");
-        else if (arc.is_neutral)
+        else if (arc.is_crossing_neutral)
             check(solver.y_objective_coefficient(arc.id, 1) == 1,
                   "Changing clusters must cost one crossing");
     const auto result = solver.solve(0);
@@ -401,7 +401,7 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
         if (i + 1 < route.size()) {
             const SuperArc& turn = connector(arc.to, physical(route[i + 1]).from);
             global.traversals.emplace_back(turn, 1);
-            if (turn.is_neutral) ++global.objective;
+            if (turn.is_crossing_neutral) ++global.objective;
         }
     }
     const SuperArc& arrival = connector(physical(route.back()).to, super.deposit());
@@ -477,7 +477,7 @@ void check_boundary_copy_pipeline(int shared_service_cluster = 0) {
           "Boundary copy merge must form a continuous depot circuit");
     long long crossings = 0;
     for (const auto& value : merged.traversals)
-        if (super.super_arc_with_id(value.id)->is_neutral) crossings += value.value;
+        if (super.super_arc_with_id(value.id)->is_crossing_neutral) crossings += value.value;
     check(crossings == 2 && merged.objective == 31,
           "Merge must preserve crossings and include the cost of both copies");
     const GraphSolution contracted = expanded.contract_solution(super.to_graph_solution(merged));
@@ -570,10 +570,10 @@ void check_unrepairable_crossings() {
         if (id == 12) continue;
         const auto& turn = connector(arc.to, physical(id == 9 ? 0 : id+1).from);
         solution.traversals.emplace_back(turn, 1);
-        if (turn.is_neutral) ++solution.objective;
+        if (turn.is_crossing_neutral) ++solution.objective;
     }
     vector<int> neutral_ids;
-    for (const auto& arc : super.arcs()) if (arc.is_neutral) neutral_ids.push_back(arc.id);
+    for (const auto& arc : super.arcs()) if (arc.is_crossing_neutral) neutral_ids.push_back(arc.id);
     expect_invalid([&] { SubtourBreaker(super, expanded, solution, neutral_ids); },
                    "reconectar la componente con cruces");
 }
@@ -612,7 +612,7 @@ void check_crossing_repair(RepairScenario scenario = RepairScenario::Feasible) {
     };
     vector<int> neutral_ids;
     for (const auto& arc : super.arcs())
-        if (arc.is_neutral) neutral_ids.push_back(arc.id);
+        if (arc.is_crossing_neutral) neutral_ids.push_back(arc.id);
     Solution global;
     const auto& departure = connector(super.deposit(), physical(0).from);
     const auto& arrival = connector(physical(3).to, super.deposit());
@@ -626,7 +626,7 @@ void check_crossing_repair(RepairScenario scenario = RepairScenario::Feasible) {
             const int next = route[(i + 1) % route.size()];
             const auto& turn = connector(arc.to, physical(next).from);
             global.traversals.emplace_back(turn, 1);
-            if (turn.is_neutral) ++global.objective;
+            if (turn.is_crossing_neutral) ++global.objective;
         }
     check(global.objective == 3, "Expected one depot crossing and two disconnected crossings");
     // Order the full neutral vector to exercise both admissible operations:
@@ -676,10 +676,10 @@ void check_crossing_repair(RepairScenario scenario = RepairScenario::Feasible) {
           "Repaired merge must be connected and contain only real arcs");
     map<int,long long> expected_neutral, actual_neutral;
     for (const auto& value : repair.get_solution().traversals)
-        if (super.super_arc_with_id(value.id)->is_neutral && value.value)
+        if (super.super_arc_with_id(value.id)->is_crossing_neutral && value.value)
             expected_neutral[value.id] += value.value;
     for (const auto& value : merged.traversals)
-        if (super.super_arc_with_id(value.id)->is_neutral && value.value)
+        if (super.super_arc_with_id(value.id)->is_crossing_neutral && value.value)
             actual_neutral[value.id] += value.value;
     check(expected_neutral == actual_neutral, "Merge must preserve the repaired neutral vector");
     const auto projected = expanded.contract_solution(super.to_graph_solution(merged));
@@ -925,7 +925,7 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
         std::map<int, long long> counts;
         long long total = 0;
         for (const auto& value : solution.traversals) {
-            if (!super.super_arc_with_id(value.id)->is_neutral || !value.value) continue;
+            if (!super.super_arc_with_id(value.id)->is_crossing_neutral || !value.value) continue;
             counts[value.id] += value.value;
             total += value.value;
         }
@@ -964,7 +964,7 @@ void check_known_crossing_optimum(const Instance& input, long long expected) {
     for (const auto& step : circuit) {
         if (step.kind == SolutionArcKind::Deposit) { previous = 0; continue; }
         const auto& arc = *super.super_arc_with_id(step.id);
-        if (arc.edge_id < 0 || arc.is_neutral) continue;
+        if (arc.edge_id < 0 || arc.is_crossing_neutral) continue;
         const int cluster = expanded.edge_cluster(arc.edge_id);
         changes += previous != 0 && previous != cluster;
         previous = cluster;
@@ -993,7 +993,7 @@ void check_objective_degradation() {
     };
 
     // All three routes serve 0 -> 1. Their optional tails have
-    // (distance including synthetic costs, crossings) of (10, 2), (20, 1), (21, 0).
+    // (physical distance, crossings) of (8, 2), (19, 1), (21, 0).
     Instance input;
     input.vehicles = 1;
     input.nodes = 8;
@@ -1018,8 +1018,8 @@ void check_objective_degradation() {
             actual_distance += super.super_arc_with_id(value.id)->cost * value.value;
         for (const auto& value : solution.traversals) {
             const auto& arc = *super.super_arc_with_id(value.id);
-            actual_distance += arc.cost * value.value;
-            if (arc.is_neutral) actual_crossings += value.value;
+            if (arc.is_crossing_neutral) actual_crossings += value.value;
+            else actual_distance += arc.cost * value.value;
         }
         check(actual_distance == distance && actual_crossings == crossings,
               "Unexpected distance or crossing count with degradation bound");
@@ -1028,29 +1028,29 @@ void check_objective_degradation() {
     RCPPSolver distance_solver(super, input.vehicles);
     distance_solver.generate_MIP();
     const auto shortest = distance_solver.solve();
-    expect_route(shortest, 100, 100, 2);
+    expect_route(shortest, 98, 98, 2);
     distance_solver.set_max_crossings(-1);
     check(!distance_solver.is_feasible(), "Crossing bound must invalidate the internal result");
     check(distance_solver.solve().status == IloAlgorithm::Infeasible,
           "Negative crossing bound must be infeasible");
     distance_solver.set_max_crossings(1);
-    expect_route(distance_solver.solve(), 110, 110, 1);
+    expect_route(distance_solver.solve(), 109, 109, 1);
     distance_solver.set_max_crossings(2);
-    expect_route(distance_solver.solve(), 100, 100, 2);
-    expect_route(shortest, 100, 100, 2);
+    expect_route(distance_solver.solve(), 98, 98, 2);
+    expect_route(shortest, 98, 98, 2);
 
     BestClusterPathSolver crossing_solver(super, graph.neutral_edges);
     crossing_solver.generate_MIP();
     expect_route(crossing_solver.solve(), 0, 111, 0);
-    crossing_solver.set_max_distance(109.5);
+    crossing_solver.set_max_distance(108.5);
     check(!crossing_solver.is_feasible(), "Distance bound must invalidate the internal result");
-    expect_route(crossing_solver.solve(), 2, 100, 2);
-    crossing_solver.set_max_distance(110);
+    expect_route(crossing_solver.solve(), 2, 98, 2);
+    crossing_solver.set_max_distance(109);
     const auto bounded = crossing_solver.solve();
-    expect_route(bounded, 1, 110, 1);
+    expect_route(bounded, 1, 109, 1);
     crossing_solver.set_max_distance(111);
     expect_route(crossing_solver.solve(), 0, 111, 0);
-    expect_route(bounded, 1, 110, 1);
+    expect_route(bounded, 1, 109, 1);
 
     const Graph ordinary_graph(input);
     const SuperGraph ordinary_super(ordinary_graph, {}, {});
@@ -1070,7 +1070,7 @@ void check_objective_degradation() {
     RCPPSolver fleet(second_vehicle_super, input.vehicles);
     fleet.generate_MIP();
     fleet.set_max_crossings(1);
-    check(fleet.solve().get_obj_value() == 110, "Crossing bound must include vehicle 2");
+    check(fleet.solve().get_obj_value() == 109, "Crossing bound must include vehicle 2");
 }
 
 int main(int argc, char** argv) {

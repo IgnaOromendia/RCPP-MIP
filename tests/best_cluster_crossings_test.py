@@ -149,7 +149,7 @@ def fixtures():
                          (2, 10, 1, False, 50), (10, 1, 1, False, 50),
                          (1, 11, 2, False, 1), (11, 2, 2, False, 1),
                          (2, 12, 2, False, 1), (12, 1, 2, False, 1)]
-    priority.witnesses = [(2, a1[1:] + [10, 11] + a2 + [12, 13] + b + a1[:1]),
+    priority.witnesses = [(2, a1[1:] + b + [14, 15] + a2 + [12, 13] + a1[:1]),
                           (4, a1[1:] + [14, 15] + a2 + [16, 17] + b + a1[:1])]
     yield priority
 
@@ -227,7 +227,7 @@ def check_fixture(fixture, solver, model_test):
         actual, distance = validate_route(fixture, witness_rows(fixture, route))
         assert actual == count, (count, actual)
         if fixture.name == 'crossings_before_distance':
-            assert distance == (209 if count == 2 else 13)
+            assert distance == (111 if count == 2 else 13)
     with tempfile.TemporaryDirectory(prefix=f'crossings-{fixture.name}-') as raw:
         directory = Path(raw)
         graph, turns, clusters, neutral = fixture.write(directory)

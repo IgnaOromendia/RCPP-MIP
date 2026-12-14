@@ -117,7 +117,7 @@ IloExpr RCPPSolver::distance_expression() {
 
 	for(int p = 1; p < _trucks; p++) {
 		for (const SuperArc& arc: _super_graph.arcs()) {
-			if (arc.edge_id == -2) continue;
+			if (arc.edge_id == -2 || arc.is_crossing_neutral) continue;
 			distance += arc.cost * _Y[arc.id][p];
 			if (arc.requested and (arc.zone == p or arc.zone == -1))
 				distance += arc.cost * _X[arc.id][p];
@@ -147,7 +147,7 @@ void RCPPSolver::set_max_crossings(long long max_crossings) {
 	} else {
 		vector<int> arc_ids;
 		for (const SuperArc& arc : _super_graph.arcs()) {
-			if (arc.is_neutral) arc_ids.push_back(arc.id);
+			if (arc.is_crossing_neutral) arc_ids.push_back(arc.id);
 		}
 		IloExpr crossings = crossing_expression(arc_ids);
 		IloRange range(_env, -IloInfinity, crossings, max_crossings, "max_crossings");

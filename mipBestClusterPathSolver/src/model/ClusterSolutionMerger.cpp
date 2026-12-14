@@ -184,7 +184,7 @@ void ClusterSolutionMerger::add_values_from_boundary_connectors() {
 void ClusterSolutionMerger::validate_neutral_portal(const ClusterPortal& portal, int global_virtual_node, bool entry) const {
     const SuperArc& crossing = *global_super_graph.super_arc_with_id(portal.global_arc_id);
     const int expected = entry ? crossing.to : crossing.from;
-    if (!crossing.is_neutral || portal.global_virtual_node != expected ||
+    if (!crossing.is_crossing_neutral || portal.global_virtual_node != expected ||
         global_virtual_node != expected)
         throw invalid_argument("La solucion local cambia la calle de un cruce neutral");
 }
