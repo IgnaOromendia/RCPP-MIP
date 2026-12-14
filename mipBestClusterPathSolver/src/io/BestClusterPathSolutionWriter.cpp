@@ -1,12 +1,10 @@
 #include <io/BestClusterPathSolutionWriter.h>
 #include <io/BestClusterPathInstanceReader.h>
-#include <io/SolutionWriter.h>
 #include <graph/Graph.h>
 #include <graph/NeutralExpandedGraph.h>
 #include <graph/SuperGraph.h>
 #include <model/ClusterSolutionMerger.h>
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -41,25 +39,6 @@ void audit_route(const NeutralExpandedGraph& graph, const SuperGraph& super_grap
     if (crossings != expected_crossings || pending_crossings != 0)
         throw invalid_argument("El circuito fusionado no conserva el conteo de cruces");
 }
-
-string serialize_route(const NeutralExpandedGraph& graph, const SuperGraph& super_graph,
-                       const vector<ClusterSolutionArc>& circuit) {
-    ostringstream csv;
-    csv << "vehiculo,orden,nodo_origen,nodo_destino,cluster,cluster_efectivo,arista,servicio\n";
-    for (size_t index = 0; index < circuit.size(); ++index) {
-        const auto& step = circuit[index];
-        if (step.kind == SolutionArcKind::Deposit) continue;
-        const auto& arc = *super_graph.super_arc_with_id(step.id);
-        if (arc.is_crossing_neutral || arc.edge_id < 0) continue;
-        const int from = graph.original_node_id(super_graph.original_node(arc.from));
-        const int to = graph.original_node_id(super_graph.original_node(arc.to));
-        csv << "1," << index + 1 << ',' << from + 1 << ',' << to + 1 << ','
-            << graph.physical_cluster(arc.edge_id) << ',' << graph.edge_cluster(arc.edge_id) << ','
-            << graph.original_edge_id(arc.edge_id) + 1 << ','
-            << (step.kind == SolutionArcKind::Service) << '\n';
-    }
-    return csv.str();
-}
 }
 
 double BestClusterPathSolutionWriter::write(
@@ -67,12 +46,16 @@ double BestClusterPathSolutionWriter::write(
     const auto& [instance, output_path, sorter_output_path, route_output_path] = input;
     const auto& [merged_solution, circuit] = merged;
     audit_route(graph, super_graph, circuit, crossings);
-    const string route = route_output_path.empty() ? string{} :
-        serialize_route(graph, super_graph, circuit);
+    string route;
+    if (!route_output_path.empty()) {
+        ostringstream csv;
+        write_route(csv, graph, super_graph, circuit);
+        route = csv.str();
+    }
     const GraphSolution expanded_graph_solution = super_graph.to_graph_solution(merged_solution);
     const GraphSolution contracted_solution = graph.contract_solution(expanded_graph_solution);
 
-    const filesystem::path output = SolutionWriter::write_output(
+    const filesystem::path output = write_output(
         contracted_solution,
         instance.nodes,
         filesystem::path(output_path),
@@ -87,12 +70,12 @@ double BestClusterPathSolutionWriter::write(
             original_graph, instance.turns, instance.illegal_turns);
         const Solution sorter_solution = graph.contract_solution(
             merged_solution, super_graph, original_super);
-        SolutionWriter::write_output(sorter_solution, instance.nodes, sorter_output_path);
+        write_output(sorter_solution, instance.nodes, sorter_output_path);
         cout << "Solucion para ordenar guardada en " << sorter_output_path << '\n';
     }
 
     if (!route_output_path.empty()) {
-        ofstream route_file(route_output_path);
+        auto route_file = open_output_stream(route_output_path, ios::goodbit);
         route_file << route;
         if (!route_file) throw runtime_error("Error al escribir " + route_output_path);
     }

@@ -1,5 +1,4 @@
 #include "../../lib/io/SolutionWriter.h"
-#include <fstream>
 #include <stdexcept>
 
 namespace {
@@ -14,7 +13,7 @@ void write_values(std::ostream& output, const std::vector<ArcValue<Value>>& valu
                << '_' << value.vehicle << " = " << value.value << '\n';
 }
 
-void write_edge_values(
+void write_values(
         std::ostream& output,
         const std::map<int, long long>& values,
         const char* name) {
@@ -22,22 +21,17 @@ void write_edge_values(
         output << name << '_' << edge_id + 1 << " = " << value << '\n';
 }
 
-std::filesystem::path output_path(
-        int nodes,
-        const std::filesystem::path& path,
-        const std::string& filename_prefix) {
-    return path.empty()
-        ? std::filesystem::path("data") / std::to_string(nodes) /
-            (filename_prefix + "_" + std::to_string(nodes) + ".dat")
-        : path;
-}
-}
-
-void SolutionWriter::write(std::ostream& output, const Solution& solution) {
+template<class SolutionType>
+void write_arc_sections(std::ostream& output, const SolutionType& solution) {
     output << "OBJ: " << solution.objective << "\n\n---- X ----\n";
     write_values(output, solution.service, "X");
     output << "\n---- Y ----\n";
     write_values(output, solution.traversals, "Y");
+}
+}
+
+void SolutionWriter::write(std::ostream& output, const Solution& solution) {
+    write_arc_sections(output, solution);
     output << "\n---- YDK & YKD ----\n";
     write_values(output, solution.deposit_traversals, "Y");
     output << "\n---- F ----\n";
@@ -48,27 +42,42 @@ void SolutionWriter::write(std::ostream& output, const Solution& solution) {
 }
 
 void SolutionWriter::write(std::ostream& output, const GraphSolution& solution) {
-    output << "OBJ: " << solution.objective << "\n\n---- X ----\n";
-    write_edge_values(output, solution.service, "X");
-    output << "\n---- Y ----\n";
-    write_edge_values(output, solution.traversals, "Y");
+    write_arc_sections(output, solution);
     if (!output) throw std::runtime_error("Error al escribir la solucion");
 }
 
-void SolutionWriter::write_file(const std::string& path, const Solution& solution) {
-    std::ofstream output;
-    output.exceptions(std::ios::failbit | std::ios::badbit);
-    output.open(path);
+std::filesystem::path SolutionWriter::resolve_output_path(
+    int nodes, const std::filesystem::path& path, const std::string& filename_prefix) {
+    if (!path.empty()) return path;
+    const auto node_count = std::to_string(nodes);
+    return std::filesystem::path("data") / node_count / (filename_prefix + "_" + node_count + ".dat");
+}
+
+template<class SolutionType>
+void SolutionWriter::write_solution_file(const std::filesystem::path& path,
+                                          const SolutionType& solution) {
+    auto output = open_output_stream(path);
     write(output, solution);
     output.close();
 }
 
+template<class SolutionType>
+std::filesystem::path SolutionWriter::write_solution_output(
+    const SolutionType& solution, int nodes, const std::filesystem::path& path,
+    const std::string& filename_prefix) {
+    const auto destination = resolve_output_path(nodes, path, filename_prefix);
+    if (destination.has_parent_path())
+        std::filesystem::create_directories(destination.parent_path());
+    write_solution_file(destination, solution);
+    return destination;
+}
+
+void SolutionWriter::write_file(const std::string& path, const Solution& solution) {
+    write_solution_file(path, solution);
+}
+
 void SolutionWriter::write_file(const std::string& path, const GraphSolution& solution) {
-    std::ofstream output;
-    output.exceptions(std::ios::failbit | std::ios::badbit);
-    output.open(path);
-    write(output, solution);
-    output.close();
+    write_solution_file(path, solution);
 }
 
 std::filesystem::path SolutionWriter::write_output(
@@ -76,11 +85,7 @@ std::filesystem::path SolutionWriter::write_output(
     int nodes,
     const std::filesystem::path& path,
     const std::string& filename_prefix) {
-    const std::filesystem::path destination = output_path(nodes, path, filename_prefix);
-    if (destination.has_parent_path())
-        std::filesystem::create_directories(destination.parent_path());
-    write_file(destination.string(), solution);
-    return destination;
+    return write_solution_output(solution, nodes, path, filename_prefix);
 }
 
 std::filesystem::path SolutionWriter::write_output(
@@ -88,9 +93,5 @@ std::filesystem::path SolutionWriter::write_output(
     int nodes,
     const std::filesystem::path& path,
     const std::string& filename_prefix) {
-    const std::filesystem::path destination = output_path(nodes, path, filename_prefix);
-    if (destination.has_parent_path())
-        std::filesystem::create_directories(destination.parent_path());
-    write_file(destination.string(), solution);
-    return destination;
+    return write_solution_output(solution, nodes, path, filename_prefix);
 }

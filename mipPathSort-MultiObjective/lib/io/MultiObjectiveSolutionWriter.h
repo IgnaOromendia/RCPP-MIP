@@ -1,13 +1,11 @@
 #ifndef MULTI_OBJECTIVE_SOLUTION_WRITER_H
 #define MULTI_OBJECTIVE_SOLUTION_WRITER_H
 
-#include <filesystem>
+#include <io/SolutionWriter.h>
 
-class NeutralExpandedGraph;
-class SuperGraph;
 struct SolveResult;
 
-class MultiObjectiveSolutionWriter {
+class MultiObjectiveSolutionWriter : private SolutionWriter {
 public:
     MultiObjectiveSolutionWriter(const NeutralExpandedGraph& graph, const SuperGraph& super_graph)
         : graph(graph), super_graph(super_graph) {}

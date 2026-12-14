@@ -1,13 +1,11 @@
 #include <io/MultiObjectiveSolutionWriter.h>
 #include <graph/NeutralExpandedGraph.h>
 #include <graph/SuperGraph.h>
-#include <io/SolutionWriter.h>
 #include <model/SolutionEulerCircuit.h>
 #include <model/SolveResult.h>
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -53,14 +51,9 @@ public:
         if (!directory.empty()) fs::remove_all(directory, error);
     }
 
-    std::ofstream open() const {
-        std::ofstream stream;
-        stream.exceptions(std::ios::failbit | std::ios::badbit);
-        stream.open(directory / "new");
-        return stream;
-    }
+    fs::path staged_path() const { return directory / "new"; }
 
-    void publish() const { fs::rename(directory / "new", destination); }
+    void publish() const { fs::rename(staged_path(), destination); }
 
     void publish_with(const StagedOutput& route) {
         const auto backup = directory / "previous";
@@ -89,32 +82,12 @@ private:
     fs::path destination;
     fs::path directory;
 };
-
-void write_route(std::ostream& stream, const NeutralExpandedGraph& graph,
-                 const SuperGraph& super_graph, const std::vector<ClusterSolutionArc>& circuit) {
-    stream << "vehiculo,orden,nodo_origen,nodo_destino,cluster,cluster_efectivo,arista,servicio\n";
-    for (std::size_t index = 0; index < circuit.size(); ++index) {
-        const auto& step = circuit[index];
-        if (step.kind == SolutionArcKind::Deposit) continue;
-        const auto& arc = *super_graph.super_arc_with_id(step.id);
-        if (arc.edge_id < 0 || arc.is_crossing_neutral) continue;
-        const int from = graph.original_node_id(super_graph.original_node(arc.from));
-        const int to = graph.original_node_id(super_graph.original_node(arc.to));
-        stream << "1," << index + 1 << ',' << from + 1 << ',' << to + 1 << ','
-               << graph.physical_cluster(arc.edge_id) << ',' << graph.edge_cluster(arc.edge_id) << ','
-               << graph.original_edge_id(arc.edge_id) + 1 << ','
-               << (step.kind == SolutionArcKind::Service) << '\n';
-    }
-}
 }
 
 int MultiObjectiveSolutionWriter::write(const SolveResult& result, int original_nodes,
         const fs::path& output_path, const fs::path& route_path) const try {
     const auto solution = result.extract_solution();
-    const auto nodes = std::to_string(original_nodes);
-    const auto output = output_path.empty()
-        ? fs::path("data") / nodes / ("min_biobjective_path_" + nodes + ".dat")
-        : output_path;
+    const auto output = resolve_output_path(original_nodes, output_path, "min_biobjective_path");
     const auto destination = fs::absolute(output);
     const bool output_exists = existing_output(destination);
     const auto route_destination = route_path.empty() ? fs::path{} : fs::absolute(route_path);
@@ -142,14 +115,14 @@ int MultiObjectiveSolutionWriter::write(const SolveResult& result, int original_
     const auto contracted = graph.contract_solution(expanded);
 
     StagedOutput dat_file(destination);
-    auto dat = dat_file.open();
+    auto dat = open_output_stream(dat_file.staged_path());
     dat << std::setprecision(std::numeric_limits<double>::max_digits10);
     SolutionWriter::write(dat, contracted);
     dat.close();
 
     if (!route_destination.empty()) {
         const StagedOutput route_file(route_destination);
-        auto csv = route_file.open();
+        auto csv = open_output_stream(route_file.staged_path());
         write_route(csv, graph, super_graph, circuit);
         csv.close();
         dat_file.publish_with(route_file);

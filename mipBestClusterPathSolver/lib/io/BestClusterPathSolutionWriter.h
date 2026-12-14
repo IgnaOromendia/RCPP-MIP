@@ -1,8 +1,8 @@
 #ifndef BEST_CLUSTER_PATH_SOLUTION_WRITER_H
 #define BEST_CLUSTER_PATH_SOLUTION_WRITER_H
 
-class NeutralExpandedGraph;
-class SuperGraph;
+#include <io/SolutionWriter.h>
+
 struct BestClusterPathInput;
 struct ClusterMergeResult;
 
@@ -13,7 +13,7 @@ struct BestClusterPathSummary {
     bool optimal = false;
 };
 
-class BestClusterPathSolutionWriter {
+class BestClusterPathSolutionWriter : private SolutionWriter {
 public:
     BestClusterPathSolutionWriter(const NeutralExpandedGraph& graph, const SuperGraph& super_graph)
         : graph(graph), super_graph(super_graph) {}
