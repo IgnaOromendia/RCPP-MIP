@@ -2,9 +2,14 @@
 #include <iostream>
 #include <stdexcept>
 
-void OrderConstraintSetter::set_suc_pred_constraint(const vector<segment> &segments) {
+void OrderConstraintSetter::set_suc_pred_constraint(
+        const vector<segment>& segments, const vector<vector<int>>& successors) {
     int constraints_added = 0;
     const int segments_count = segments.size();
+    vector<vector<int>> predecessors(segments_count);
+    for (int r = 0; r < segments_count; ++r)
+        for (int s : successors[r])
+            predecessors[s].push_back(r);
 
     for (int r = 0; r < segments_count; ++r) {
         const auto [e, pass] = segments[r];
@@ -15,19 +20,10 @@ void OrderConstraintSetter::set_suc_pred_constraint(const vector<segment> &segme
         IloExpr expre_suc(_env);
         IloExpr expre_pred(_env);
 
-        for (int s = 0; s < segments_count; ++s) {
-            const auto [f, next_pass] = segments[s];
-            const PathEdge& next = _edges[f];
-
-            const bool next_departure = next.original_edge_id == -2 &&
-                                        next.from == _deposit;
-            const bool next_arrival = next.original_edge_id == -2 &&
-                                      next.to == _deposit;
-            if (!arrival && !next_departure && edge.to == next.from)
-                expre_suc += _Z[r][s];
-            if (!departure && !next_arrival && next.to == edge.from)
-                expre_pred += _Z[s][r];
-        }
+        for (int s : successors[r])
+            expre_suc += _Z[r][s];
+        for (int p : predecessors[r])
+            expre_pred += _Z[p][r];
 
         if (!arrival) {
             if (!expre_suc.getLinearIterator().ok()) {

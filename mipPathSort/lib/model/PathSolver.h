@@ -27,8 +27,8 @@ public:
 protected:
     friend struct PathSorterFirstPassTestAccess;
 
-    void generate_variables() override = 0;
-    void generate_constraints() override = 0;
+    void generate_variables() override;
+    void generate_constraints() override;
     void invalidate_result() override;
     void set_position_variable(int e, int k);
     void set_order_variable(VariableMatrix& variables, const string& variable_name,
@@ -39,6 +39,7 @@ protected:
     PathSortInstance _instance;
     map<segment, int> _segment_map;
     vector<segment> _segments;
+    vector<vector<int>> _successors;
     int _K = 0;
     IloNumVarArray _X;
     VariableMatrix _Z;

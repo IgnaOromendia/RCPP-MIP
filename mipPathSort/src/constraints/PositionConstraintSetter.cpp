@@ -39,30 +39,29 @@ void PositionConstraintSetter::set_deposit_constraint(int deposit) {
     arrival_expr.end();
 }
 
-void PositionConstraintSetter::set_position_order_constraint(int deposit) {
+void PositionConstraintSetter::set_position_order_constraint(
+        int deposit, const vector<vector<int>>& successors) {
     int constraints_added = 0;
     for (int r = 0; r < static_cast<int>(_segments.size()); ++r) {
         const auto [e, pass] = _segments[r];
+        if (_edges[e].to == deposit) continue;
 
-        for (int s = 0; s < static_cast<int>(_segments.size()); ++s) {
-            const auto [f, next_pass] = _segments[s];
-            if (_edges[e].to == _edges[f].from && _edges[e].to != deposit) {
-                // X[s] >= X[r] + 1 - K(1 - Z[r][s])
-                IloExpr lower(_env);
-                lower = _X[s] - _X[r] - 1 + _K * (1 - _Z[r][s]);
-                constraints_added += add_constraint(
-                    0, lower, IloInfinity,
-                    "Succ_lower_" + to_string(r) + "_" + to_string(s));
-                lower.end();
+        for (int s : successors[r]) {
+            // X[s] >= X[r] + 1 - K(1 - Z[r][s])
+            IloExpr lower(_env);
+            lower = _X[s] - _X[r] - 1 + _K * (1 - _Z[r][s]);
+            constraints_added += add_constraint(
+                0, lower, IloInfinity,
+                "Succ_lower_" + to_string(r) + "_" + to_string(s));
+            lower.end();
 
-                // X[s] <= X[r] + 1 + K(1 - Z[r][s])
-                IloExpr upper(_env);
-                upper = _X[r] + 1 + _K * (1 - _Z[r][s]) - _X[s];
-                constraints_added += add_constraint(
-                    0, upper, IloInfinity,
-                    "Succ_upper_" + to_string(r) + "_" + to_string(s));
-                upper.end();
-            }
+            // X[s] <= X[r] + 1 + K(1 - Z[r][s])
+            IloExpr upper(_env);
+            upper = _X[r] + 1 + _K * (1 - _Z[r][s]) - _X[s];
+            constraints_added += add_constraint(
+                0, upper, IloInfinity,
+                "Succ_upper_" + to_string(r) + "_" + to_string(s));
+            upper.end();
         }
     }
 

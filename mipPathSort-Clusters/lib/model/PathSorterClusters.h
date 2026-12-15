@@ -31,7 +31,6 @@ private:
     using WarmStartBounds = std::vector<VariableBounds>;
 
     void generate_variables() override;
-    void generate_constraints() override;
     void set_objective() override;
     void generate_warm_start() override;
 

@@ -85,8 +85,8 @@ void check_repeated_route_and_returned_order() {
         if (item.edge.super_arc_id == 11) repeated_passes.push_back(item.pass);
     check(repeated_passes == std::vector<int>({1, 2}),
           "Repeated passes must be returned in occurrence order");
-    check(std::isfinite(sorter.minimum_distance()),
-          "A solved model must expose its objective");
+    check(std::abs(sorter.minimum_distance() - 14.0) < 1e-6,
+          "The first-pass objective must include adjacency through the deposit");
 }
 
 void check_invalid_routes() {

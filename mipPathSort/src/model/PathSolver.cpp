@@ -1,4 +1,6 @@
 #include <model/PathSolver.h>
+#include <constraints/OrderConstraintSetter.h>
+#include <constraints/PositionConstraintSetter.h>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -61,6 +63,35 @@ std::vector<OrderedPass> PathSolver::extract_order() const {
 
 void PathSolver::invalidate_result() {
     _has_solution = false;
+}
+
+void PathSolver::generate_variables() {
+    _X = create_variable_array(_K, 1, _K, ILOINT);
+    _Z = create_varaible_matrix(_K);
+    _successors.assign(_K, {});
+
+    for (int r = 0; r < _K; ++r) {
+        _Z[r] = create_variable_array(_K, 0, 0, ILOBOOL);
+        const auto [edge, pass] = _segments[r];
+        set_position_variable(edge, pass);
+
+        for (int s = 0; s < _K; ++s) {
+            if (!is_transition(r, s)) continue;
+            _successors[r].push_back(s);
+            set_variable_bounds(_Z[r][s], 0, 1);
+            set_order_variable(_Z, "Z", r, s);
+        }
+    }
+}
+
+void PathSolver::generate_constraints() {
+    OrderConstraintSetter order(_Z, _instance.edges, _instance.deposit, _env, _model);
+    order.set_suc_pred_constraint(_segments, _successors);
+
+    PositionConstraintSetter position(_X, _Z, _K, _instance.edges, _segments, _env, _model);
+    position.set_deposit_constraint(_instance.deposit);
+    position.set_position_order_constraint(_instance.deposit, _successors);
+    position.set_passes_order_constraint(_segment_map);
 }
 
 void PathSolver::set_position_variable(int e, int k) {

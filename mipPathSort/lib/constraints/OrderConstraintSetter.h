@@ -11,7 +11,8 @@ public:
                           IloEnv& env, IloModel& model)
         : ConstraintSetter(env, model), _edges(edges), _Z(Z), _deposit(deposit) {}
 
-    void set_suc_pred_constraint(const vector<segment> &segments);
+    void set_suc_pred_constraint(const vector<segment>& segments,
+                                 const vector<vector<int>>& successors);
 
 private:
     const vector<PathEdge>& _edges;

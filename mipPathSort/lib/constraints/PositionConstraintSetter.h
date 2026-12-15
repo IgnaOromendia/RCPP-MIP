@@ -14,7 +14,7 @@ public:
           _segments(segments), _K(K) {}
 
     void set_deposit_constraint(int deposit);
-    void set_position_order_constraint(int deposit);
+    void set_position_order_constraint(int deposit, const vector<vector<int>>& successors);
     void set_passes_order_constraint(const map<segment, int>& segment_map);
 
 private:

@@ -30,9 +30,8 @@ void WarmStart::generate() {
         const int next = positions[r] < _sorter._K
             ? _sorter._warm_start_order[positions[r]]
             : -1;
-        for (int s = 0; s < _sorter._K; ++s)
-            if (_sorter.is_transition(r, s))
-                add_value(_sorter._Z[r][s], s == next ? 1 : 0);
+        for (int s : _sorter._successors[r])
+            add_value(_sorter._Z[r][s], s == next ? 1 : 0);
     }
 
     const std::string warm_start_name = _sorter._hierholzer_lookahead == 1
@@ -57,11 +56,10 @@ bool WarmStart::complete_hierholzer() {
         const int next = positions[r] < _sorter._K
             ? _sorter._warm_start_order[positions[r]]
             : -1;
-        for (int s = 0; s < _sorter._K; ++s)
-            if (_sorter.is_transition(r, s))
-                _sorter.fix_and_save_bounds(
-                    _sorter._Z[r][s], s == next ? 1 : 0,
-                    original_bounds);
+        for (int s : _sorter._successors[r])
+            _sorter.fix_and_save_bounds(
+                _sorter._Z[r][s], s == next ? 1 : 0,
+                original_bounds);
     }
 
     CPLEXSolveResult restricted;
@@ -93,9 +91,8 @@ bool WarmStart::complete_hierholzer() {
         for (int r = 0; r < _sorter._K; ++r)
             capture(_sorter._X[r]);
         for (int r = 0; r < _sorter._K; ++r)
-            for (int s = 0; s < _sorter._K; ++s)
-                if (_sorter.is_transition(r, s))
-                    capture(_sorter._Z[r][s]);
+            for (int s : _sorter._successors[r])
+                capture(_sorter._Z[r][s]);
         _sorter.restore_bounds(original_bounds);
         const int mip_start_count = _sorter.get_mip_start_count();
         if (mip_start_count > 0)

@@ -3,8 +3,6 @@
 #include <queue>
 #include <utility>
 #include <constraints/ModuleConstraintSetter.h>
-#include <constraints/OrderConstraintSetter.h>
-#include <constraints/PositionConstraintSetter.h>
 #include <stdexcept>
 
 PathSorterFirstPass::PathSorterFirstPass(): PathSorterFirstPass(PathSortInstance{}) {}
@@ -23,29 +21,14 @@ double PathSorterFirstPass::minimum_distance() const {
 }
 
 void PathSorterFirstPass::generate_variables() {
-    const int edge_count = _instance.edges.size();
-    const int segment_count = _segments.size();
+    cout << "|E| = " << _instance.edges.size() << " K = " << _K << "\n";
+    PathSolver::generate_variables();
 
-    cout << "|E| = " << edge_count << " K = " << _K << "\n";
-
-    _X = create_variable_array(_K, 1, _K, ILOINT);
     _D = create_varaible_matrix(_K);
-    _Z = create_varaible_matrix(_K);
-
-    for (int r = 0; r < segment_count; ++r) {
+    for (int r = 0; r < _K; ++r) {
         _D[r] = create_variable_array(_K, 0, _K, ILOINT);
-        _Z[r] = create_variable_array(_K, 0, 0, ILOBOOL);
-
-        const auto [e, k] = _segments[r];
-        set_position_variable(e, k); // X
-
-        for (int s = 0; s < segment_count; ++s) {
-            if (is_transition(r, s)) {
-                set_variable_bounds(_Z[r][s], 0, 1);
-                set_order_variable(_Z, "Z", r, s);
-            }
-            set_distance_variable(r, s); // D
-        }
+        for (int s = 0; s < _K; ++s)
+            set_distance_variable(r, s);
     }
 }
 
@@ -53,13 +36,7 @@ void PathSorterFirstPass::generate_constraints() {
     ModuleConstraintSetter module_constraint_setter(_instance.edges, _segments, _env, _model);
     module_constraint_setter.set_module_constraints(_D, _X);
 
-    OrderConstraintSetter order_constraint_setter(_Z, _instance.edges, _instance.deposit, _env, _model);
-    order_constraint_setter.set_suc_pred_constraint(_segments);
-
-    PositionConstraintSetter position_constraint_setter(_X, _Z, _K, _instance.edges, _segments, _env, _model);
-    position_constraint_setter.set_deposit_constraint(_instance.deposit);
-    position_constraint_setter.set_position_order_constraint(_instance.deposit);
-    position_constraint_setter.set_passes_order_constraint(_segment_map);
+    PathSolver::generate_constraints();
 }
 
 void PathSorterFirstPass::set_objective() {
