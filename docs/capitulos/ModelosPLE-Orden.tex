@@ -1,28 +1,28 @@
-\subsubsection{Motiviación}
+\subsubsection{Motivación}
 
 Fuera del mundo de la optimización tenemos, por el momento, humanos que realizan tareas. 
 Humanos que tienen sentimientos, deseos, se enfocan, se despistan, etc. Al fin y al cabo,
 son los que llevan a cabo el trabajo. Es fácil pensar y parece trivial que una solución
 óptima matemática tendrá una ejecución óptima en la vida real. En nuestro dominio de 
-camiones recolectores de residuos de reciclaje, una persona que ya tiene una ruta definida
-en la cabeza, decirle que no es una buena ruta y que debe seguir un ruta que puede resultar
-laberintica y confusa, pero óptima matemáticamente hablando, puede llegar a tener efectos
-adeversos en la persona quien realiza la tarea haciendo que la solución óptima no termine
+camiones recolectores de residuos de reciclaje, decirle a una persona que ya tiene una ruta definida
+en la cabeza que esa no es una buena ruta y que debe seguir una ruta que puede resultar
+laberíntica y confusa, pero óptima matemáticamente hablando, puede llegar a tener efectos
+adversos en la persona que realiza la tarea, haciendo que la solución óptima no termine
 siendo la óptima finalmente.
 
 \vspace{3mm}
 
-Por este motivo, nos proponemos perder óptimialidad sobre la ruta pero poder obtener
+Por este motivo, nos proponemos perder optimalidad sobre la ruta pero poder obtener
 una mucho más interpretable y fácil de realizar. Este desafío no se traduce trivialmente
-al lenguaje de modelos de programación lineal entera. Por lo cuál, exploramos vairas estrategias
-para obtener el resultado desado.
+al lenguaje de modelos de programación lineal entera. Por lo cual, exploramos varias estrategias
+para obtener el resultado deseado.
 
 \section{Distancia entre vecinos}
 
 Definimos un segmento como una arista junto a su número de pasada. Luego, dada una secuencia de 
-segmentos, es decir, un recorrido, que realiza un camión sobre la zona a recolectar. Podemos definir 
-su belleza como la distancia que hay entre la primer pasada de una calle con su adjacente en la secuencia. 
-Por lo tanto, si queremos un recorrido bello vamos a querer que esta distnacia se lo más chica posible.
+segmentos, es decir, un recorrido que realiza un camión sobre la zona a recolectar, podemos definir 
+su belleza como la distancia que hay entre la primera pasada de una calle y la primera pasada de la calle adyacente en la secuencia. 
+Por lo tanto, si queremos un recorrido bello vamos a querer que esta distancia sea lo más chica posible.
 
 \[
 \begin{gathered}
@@ -41,8 +41,8 @@ Por lo tanto, si queremos un recorrido bello vamos a querer que esta distnacia s
 Antes de plantear el modelo que minimice esta distancia tenemos que definir ciertas variables y conjuntos
 para facilitar la lectura. Sea $m_e$ la cantidad de pasadas de servicio y de recorrido por la arista $e$, es 
 decir, $m_e = X^*_e + Y^*_e$. En consecuencia, definimos $K = \sum_{e\in E} m_e$ como la longitud total de la secuencia
-de aristas que define nuestro recorrido original. Luego, definimos 3 conjutnos de tuplas. $R$ como el 
-conjunto de cada arista con su respectiva pasada, $S$ el conjutno de 2 aristas que comparten un nodo, es decir,
+de aristas que define nuestro recorrido original. Luego, definimos 3 conjuntos de tuplas: $R$ como el 
+conjunto de cada arista con su respectiva pasada; $S$ como el conjunto de 2 aristas que comparten un nodo, es decir,
 posibles segmentos consecutivos; y $T$ como el conjunto de las posibles transiciones sin tener en cuenta el
 depósito.
 
@@ -53,25 +53,25 @@ depósito.
 \end{itemize}
 
 Por último, dado un segmento $r = (e,k) \in R$ definimos: $r' = (e, k+1)$ para $k < m_e$ como la siguiente pasada sobre $e$,
-$r^1 = (e,1)$ como la primer pasada sobre $e$ y $P = \{(e,1): e \in E\}$ como el conjunto de primeras pasdas.
+$r^1 = (e,1)$ como la primera pasada sobre $e$ y $P = \{(e,1): e \in E\}$ como el conjunto de primeras pasadas.
 
 \subsection{Modelo}
 
-Para minimzar la distancia entre primeras pasadas en la secuencia del recorrido vamos a tener como función objetivo la suma
-del módudo de la diferencia entre la posición de cada segmento en nuestra secuencia. Si nosotros minimizamos la distancia entre 
-primeras pasadas de arsitas adyacentes podemos suponer que el recorrido resultante será más "bello".
+Para minimizar la distancia entre primeras pasadas en la secuencia del recorrido vamos a tener como función objetivo la suma
+del módulo de la diferencia entre la posición de cada segmento en nuestra secuencia. Si nosotros minimizamos la distancia entre 
+primeras pasadas de aristas adyacentes podemos suponer que el recorrido resultante será más "bello".
 
-Para lograr este objetivo necesitamos saber la posición de cada segmetno en la secuencia y minimizar su modulo. Para ello,
-$X_r$ será la posición de la pasada $r$ en el recorrido para toda $r \in R$. Como el modulo es una función no lineal,
-no podemos minimizarla directamente y debemos utilizar una variable $D_{rs} = |X_r - X_s|$ como la diferencia entre 
-posiciones de los segmentos $r$ y $s$. Por otro lado, vamos a necesitar una variable auxiliar que nos de orden sobre el
+Para lograr este objetivo necesitamos saber la posición de cada segmento en la secuencia y minimizar su módulo. Para ello,
+$X_r$ será la posición de la pasada $r$ en el recorrido para toda $r \in R$. Como el módulo es una función no lineal,
+no podemos minimizarlo directamente y debemos utilizar una variable $D_{rs} = |X_r - X_s|$ como la diferencia entre 
+posiciones de los segmentos $r$ y $s$. Por otro lado, vamos a necesitar una variable auxiliar que nos dé orden sobre el
 recorrido, para eso definimos la variable binaria $Z_{rs}$ que vale 1 si $s$ le sigue inmediatamente a $r$ y 0 en caso contrario.
 
-Una vez definidas las variables podemos formalizar la función objetivo de nuestro modelo como $\min \sum_e \sum_f D_{ef}$ para todo segmento $e,f$
+Una vez definidas las variables podemos formalizar la función objetivo de nuestro modelo como $\min \sum_e \sum_f D_{ef}$ para todo par de segmentos $e,f$
 
 \vspace{3mm}
 
-Para que $D_{rs}$ respete su funcionalidad de módulo debemos agregar 2 restricciones al modelo (2,3) que restringuen a $D$ a mantener el valor positivo de la diferencia.
+Para que $D_{rs}$ respete su funcionalidad de módulo debemos agregar 2 restricciones al modelo (2,3) que restringen a $D$ a mantener el valor positivo de la diferencia.
 
 \vspace{3mm}
 
@@ -79,9 +79,9 @@ Por otra parte debemos agregar restricciones para darle un orden a nuestro camin
 
 \vspace{3mm}
 
-Finalmente definimos el la posición de cada segmento, en particular el
-de la salida y llegada al deposito (6,7). Luego nos aseguramos de que si
-el segemento $s$ sucede a $r$, la posición de este último es exactamente la siguiente de $s$ (8, 9). Por otro lado, también debemos dar orden a los segmentos que representan la misma arista (10). 
+Finalmente definimos la posición de cada segmento, en particular las posiciones de los segmentos
+de salida del depósito y de llegada a este (6,7). Luego nos aseguramos de que si
+el segmento $s$ sucede a $r$, la posición de este último es exactamente la siguiente de $s$ (8, 9). Por otro lado, también debemos dar orden a los segmentos que representan la misma arista (10). 
 
 \begin{align}
     \min\quad
@@ -105,9 +105,9 @@ el segemento $s$ sucede a $r$, la posición de este último es exactamente la si
 
 Deberíamos demostrar porque el otro modelo no resuelve el problema?
 
-Para atacar el problema de la "belleza" del reocrrido sin tener en cuenta el tiempo global,
-vamos a querer minimzar la cantidad de veces que el camión cruza de un cluster a otro. Para ello
-primero debemos definir como seran los clusters para distintas zonas y como minimizar los cambios
+Para atacar el problema de la "belleza" del recorrido sin tener en cuenta el tiempo global,
+vamos a querer minimizar la cantidad de veces que el camión cruza de un cluster a otro. Para ello
+primero debemos definir cómo serán los clusters para distintas zonas y cómo minimizar los cambios
 entre ellos.
 
 \subsection{Generación de Clusters}
@@ -116,16 +116,16 @@ El objetivo de la generación de clusters es separar una zona dada en clusters q
 un porcentaje dado y que esta separación sea lo más natural posible ante los ojos de un humano. Sea $L$ la cota 
 superior de la cantidad de aristas de un cluster.
 
-Gracias a que nuestro mapa lo obtenemos con \textit{OSM} sabemos que calles son avenidas y cuales son primarias.
+Gracias a que nuestro mapa lo obtenemos con \textit{OSM} sabemos qué calles son avenidas y cuáles son primarias.
 Estas van a ser nuestra base como aristas neutras para la generación de clusters. Como segundo paso vamos a asignar
-a un cluster a todas las aristas que no pertenezcan a una calle neutra. Una vez hecho esto tenemos el tamaño de todos
+a un cluster todas las aristas que no pertenezcan a una calle neutra. Una vez hecho esto tenemos el tamaño de todos
 los clusters. Si todos los clusters tienen tamaño menor a $L$ terminamos, en caso contrario, vamos a procesar el cluster $C$
 que tenga mayor tamaño (mayor cantidad de aristas). Vamos a calcular el centro geográfico de $C$ y elegir el nodo más cercano a este, 
-luego entre las calles limítrofes vamos a elegir la de mayor longitud geográfica y verficamos que exista una calle (camino de aristas)
-que mantenga el mismo nombre que empiece y termine en nodos neutros, que no atraviese otro cluster y contenga al nodo seleccionado. En
+luego entre las calles limítrofes vamos a elegir la de mayor longitud geográfica y verificar que exista una calle (camino de aristas)
+que mantenga el mismo nombre, que empiece y termine en nodos neutros, que no atraviese otro cluster y contenga al nodo seleccionado. En
 caso de que exista, la elegimos como nueva calle neutra y volvemos al segundo paso habiendo partido en 2 a $C$. En caso de que no, vamos 
-a ir alternando entre los nodos adyacentes manteniendo latitud o longitud fijasm dependiendo donde se encuentre la calle neutra más larga,
-hasta que encontremos una calle que atraviese todo el cluster. (NOTA: Falta el caso de que no exista esta tal calle, no había pasdo en la vida real,
+a ir alternando entre los nodos adyacentes manteniendo una latitud o longitud fija, dependiendo de dónde se encuentre la calle neutra más larga,
+hasta que encontremos una calle que atraviese todo el cluster. (NOTA: Falta el caso de que no exista tal calle, no había pasado en la vida real,
 deberíamos ponerlo?)
 
 \subsection{Grafo Neutro Expandido}
@@ -133,12 +133,12 @@ deberíamos ponerlo?)
 Este grafo surge con el objetivo de poder modelar los cruces entre clusters. En una primera instancia uno se ve tentado a pensar que cruzar por un nodo neutro, 
 es decir, uno que separa 2 clusters, representa el cruce de cluster. El problema con esta idea es que debemos permitir al camión poder recorrer las calles neutras,
 aristas entre 2 nodos neutros, para poder recorrer un cluster sin contarlo como un cruce, ya que pasar por un nodo neutro no necesariamente se traduce a cruzar un 
-cluster. Por lo tanto, para modelarlo correctamente debemos transformar todos los nodos neutro en 2 nodos, uno que pertenece a cada cluster, con una arista entre ellos.
-Generando así una calle duplicada neutra para cada cluster donde la arista que cruza de una misma copia a la otra representa la transición entre clusters.
+cluster. Por lo tanto, para modelarlo correctamente debemos transformar cada nodo neutro en 2 nodos, uno que pertenece a cada cluster, con una arista entre ellos.
+Así se genera una calle duplicada neutra para cada cluster donde la arista que cruza de una misma copia a la otra representa la transición entre clusters.
 
 \vspace{3mm}
 
-Sea $G = (V,E)$ un grafo, $E_N \subset E$ las aristas neutras y $V_N \subset V$ los nodos de las arsitas neutras. Sean $v'$ y $w'$ copias 
+Sea $G = (V,E)$ un grafo, $E_N \subset E$ las aristas neutras y $V_N \subset V$ los nodos de las aristas neutras. Sean $v'$ y $w'$ copias 
 de los nodos neutros $v$ y $w$ en $G$ respectivamente, definimos:
 
 \begin{itemize}
@@ -149,7 +149,7 @@ de los nodos neutros $v$ y $w$ en $G$ respectivamente, definimos:
 
 Luego, $G_{N^+} = (V_{N^+}, E_{N^+})$ donde $V_{N^+} = V \cup D_V$ y $E_{N^+} = E \cup D_E \cup Z$. Con respecto a los pesos, si nombramos a $w_G(e)$ como la 
 función de pesos de $G$, $w_{G_{N^+}}(e)$ = $w_G(e)$ para $e \in E$, $w_{G_{N^+}}(e')$ = $w_G(e)$ para $e' \in D_E$ y $e$ su copia original, y 
-finalmente, para las aristas de cruce $e = (v, v')$ que simboliza cruzar del cluster $C_i$ al $C_j$, 
+finalmente, para las aristas de cruce $e = (v, v')$ que simbolizan cruzar del cluster $C_i$ al $C_j$, 
 $w_{G_{N^+}}(e) = \sum_{f \in C_i \cup C_j} w_G(f)$.
 
 
@@ -219,19 +219,16 @@ cluster, y las aristas punteadas $(v,v')$ y $(w,w')$ permiten cruzar entre ellos
 
 \subsection{Pipeline (cambiar nombre)}
 
--- Explicar que una vez construido este ultimo grafo corremos el modelo que minimiza el problema, luego partimos en subproblema, 
-resolvemos cada uno de estos y mergeamos
-
-Una vez generardo el grafo neutro expandido podemos modelar los cruces de cluster, ahora debemos minimizar estos cruces. Para ello, vamos a generar un
-MIP que genere un camino que recorra todo el grafo minimizando los curces. El problema de este modelo es que no genera caminos eficientes en cuestión de
+Una vez generado el grafo neutro expandido podemos modelar los cruces de cluster, ahora debemos minimizar estos cruces. Para ello, vamos a generar un
+MIP que genere un camino que recorra todo el grafo minimizando los cruces. El problema de este modelo es que no genera caminos eficientes en cuestión de
 tiempo, solo minimiza cruces. Por lo que debemos enfocarnos en minimizar el tiempo sin sumar nuevos cruces. 
 
 \vspace{3mm}
 
-Recapitulando, tenemos un área sepearada en clusters y queremos minimizar cruces y distancia total, pero si cambiamos la perspectiva, podemos pensar que
-tenemos varias áreas con un solo cluster asignado, donde para cada una de ellas sabemos por que intersección entramos y salimos, podríamos suponer que 
-tenemos un depósito para cada área conectado a las entrada y salidas. Además, si hay más de una entrada lo pensamos como varios camiones que deben servir 
-el área. Por lo tanto, podemos primero minimizar cruces para luego separa cada cluster en un subproblema y usar el MIP original para minimizar la distancia en cada
+Recapitulando, tenemos un área separada en clusters y queremos minimizar cruces y distancia total, pero si cambiamos la perspectiva, podemos pensar que
+tenemos varias áreas con un solo cluster asignado, donde para cada una de ellas sabemos por qué intersección entramos y salimos, podríamos suponer que 
+tenemos un depósito para cada área conectado a las entradas y salidas. Además, si hay más de una entrada lo pensamos como varios camiones que deben servir 
+el área. Por lo tanto, podemos primero minimizar cruces para luego separar cada cluster en un subproblema y usar el MIP original para minimizar la distancia en cada
 cluster. (IGNA: siento que quedó medio corto).
 
 \section{Etapas (cambiar nombre)}
