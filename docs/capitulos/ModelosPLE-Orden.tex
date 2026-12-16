@@ -222,6 +222,18 @@ cluster, y las aristas punteadas $(v,v')$ y $(w,w')$ permiten cruzar entre ellos
 -- Explicar que una vez construido este ultimo grafo corremos el modelo que minimiza el problema, luego partimos en subproblema, 
 resolvemos cada uno de estos y mergeamos
 
+Una vez generardo el grafo neutro expandido podemos modelar los cruces de cluster, ahora debemos minimizar estos cruces. Para ello, vamos a generar un
+MIP que genere un camino que recorra todo el grafo minimizando los curces. El problema de este modelo es que no genera caminos eficientes en cuestión de
+tiempo, solo minimiza cruces. Por lo que debemos enfocarnos en minimizar el tiempo sin sumar nuevos cruces. 
+
+\vspace{3mm}
+
+Recapitulando, tenemos un área sepearada en clusters y queremos minimizar cruces y distancia total, pero si cambiamos la perspectiva, podemos pensar que
+tenemos varias áreas con un solo cluster asignado, donde para cada una de ellas sabemos por que intersección entramos y salimos, podríamos suponer que 
+tenemos un depósito para cada área conectado a las entrada y salidas. Además, si hay más de una entrada lo pensamos como varios camiones que deben servir 
+el área. Por lo tanto, podemos primero minimizar cruces para luego separa cada cluster en un subproblema y usar el MIP original para minimizar la distancia en cada
+cluster. (IGNA: siento que quedó medio corto).
+
 \section{Etapas (cambiar nombre)}
 
 Introducir el modelo y sus combinaciones
